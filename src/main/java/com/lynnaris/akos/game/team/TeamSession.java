@@ -70,8 +70,8 @@ public final class TeamSession {
         return players.size();
     }
 
-    public int getTeamSizeCategory() {
-        return size();
+    public TeamSizeCategory getTeamSizeCategory() {
+        return TeamSizeCategory.fromPlayerCount(size());
     }
 
     public boolean containsPlayer(UUID playerId) {

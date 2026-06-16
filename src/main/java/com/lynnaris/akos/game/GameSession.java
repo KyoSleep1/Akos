@@ -2,11 +2,20 @@ package com.lynnaris.akos.game;
 
 import com.lynnaris.akos.game.exception.GameLifecycleException;
 import com.lynnaris.akos.game.exception.SessionValidationException;
+import com.lynnaris.akos.game.history.MatchHistoryEntry;
+import com.lynnaris.akos.game.history.MatchParticipantSnapshot;
+import com.lynnaris.akos.game.history.MatchResult;
 import com.lynnaris.akos.game.player.PlayerSessionState;
+import com.lynnaris.akos.game.ranking.RankingEntry;
 import com.lynnaris.akos.game.snapshot.GameSessionSnapshot;
 import com.lynnaris.akos.game.team.TeamSession;
+import com.lynnaris.akos.game.timing.ActiveTimeTracker;
+import com.lynnaris.akos.game.timing.SessionTimingSnapshot;
+import com.lynnaris.akos.game.timing.TeamTimingSnapshot;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,15 +26,24 @@ public final class GameSession {
     private final String minigameId;
     private final TeamSession teamSession;
     private final Instant createdAt;
+    private final ActiveTimeTracker activeTimeTracker;
     private Instant startedAt;
-    private Instant lastTickAt;
     private Instant restoredAt;
     private Instant finishedAt;
-    private long tickCount;
     private GameLifecycleState lifecycleState;
 
     public GameSession(UUID sessionId, String minigameId, TeamSession teamSession, GameLifecycleState lifecycleState) {
-        this(sessionId, minigameId, teamSession, Instant.now(), lifecycleState, null, null, null, null, 0L);
+        this(
+            sessionId,
+            minigameId,
+            teamSession,
+            Instant.now(),
+            lifecycleState,
+            new SessionTimingSnapshot(Duration.ZERO, 0L, null),
+            null,
+            null,
+            null
+        );
     }
 
     private GameSession(
@@ -34,28 +52,22 @@ public final class GameSession {
         TeamSession teamSession,
         Instant createdAt,
         GameLifecycleState lifecycleState,
+        SessionTimingSnapshot timingSnapshot,
         Instant startedAt,
-        Instant lastTickAt,
         Instant restoredAt,
-        Instant finishedAt,
-        long tickCount
+        Instant finishedAt
     ) {
         this.sessionId = Objects.requireNonNull(sessionId, "sessionId");
         this.teamSession = Objects.requireNonNull(teamSession, "teamSession");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.lifecycleState = Objects.requireNonNull(lifecycleState, "lifecycleState");
+        this.activeTimeTracker = ActiveTimeTracker.restore(Objects.requireNonNull(timingSnapshot, "timingSnapshot"));
         this.startedAt = startedAt;
-        this.lastTickAt = lastTickAt;
         this.restoredAt = restoredAt;
         this.finishedAt = finishedAt;
-        this.tickCount = tickCount;
 
         if (minigameId == null || minigameId.isBlank()) {
             throw new SessionValidationException("Minigame id cannot be blank.");
-        }
-
-        if (tickCount < 0) {
-            throw new SessionValidationException("Tick count cannot be negative.");
         }
 
         this.minigameId = minigameId;
@@ -73,11 +85,10 @@ public final class GameSession {
             TeamSession.restore(snapshot.teamSnapshot()),
             snapshot.createdAt(),
             snapshot.lifecycleState(),
+            snapshot.timingSnapshot(),
             snapshot.startedAt(),
-            snapshot.lastTickAt(),
             snapshot.restoredAt(),
-            snapshot.finishedAt(),
-            snapshot.tickCount()
+            snapshot.finishedAt()
         );
     }
 
@@ -110,8 +121,9 @@ public final class GameSession {
             );
         }
 
+        GameLifecycleState previousState = lifecycleState;
         lifecycleState = nextState;
-        recordLifecycleTiming(nextState);
+        recordLifecycleTiming(previousState, nextState);
     }
 
     public Collection<PlayerSessionState> getRegisteredPlayers() {
@@ -159,7 +171,7 @@ public final class GameSession {
     }
 
     public synchronized Instant getLastTickAt() {
-        return lastTickAt;
+        return activeTimeTracker.getLastTickAt();
     }
 
     public synchronized Instant getRestoredAt() {
@@ -171,7 +183,15 @@ public final class GameSession {
     }
 
     public synchronized long getTickCount() {
-        return tickCount;
+        return activeTimeTracker.getTickCount();
+    }
+
+    public synchronized Duration getAccumulatedActiveTime() {
+        return activeTimeTracker.getAccumulatedActiveTime();
+    }
+
+    public synchronized SessionTimingSnapshot getTimingSnapshot() {
+        return activeTimeTracker.snapshot();
     }
 
     public synchronized void recordTick() {
@@ -179,8 +199,7 @@ public final class GameSession {
             throw new GameLifecycleException("Session '" + sessionId + "' cannot tick while " + lifecycleState + ".");
         }
 
-        tickCount++;
-        lastTickAt = Instant.now();
+        activeTimeTracker.recordTick();
     }
 
     public synchronized GameSessionSnapshot snapshot() {
@@ -190,16 +209,57 @@ public final class GameSession {
             teamSession.snapshot(),
             createdAt,
             lifecycleState,
+            activeTimeTracker.snapshot(),
             startedAt,
-            lastTickAt,
             restoredAt,
-            finishedAt,
-            tickCount
+            finishedAt
         );
     }
 
-    private synchronized void recordLifecycleTiming(GameLifecycleState nextState) {
+    public synchronized MatchHistoryEntry createHistoryEntry(MatchResult result) {
+        Objects.requireNonNull(result, "result");
+        return new MatchHistoryEntry(
+            sessionId,
+            minigameId,
+            teamSession.getTeamId(),
+            teamSession.getTeamSizeCategory(),
+            createParticipantSnapshot(),
+            result,
+            activeTimeTracker.snapshot().accumulatedActiveTime(),
+            finishedAt == null ? Instant.now() : finishedAt
+        );
+    }
+
+    public synchronized RankingEntry createRankingEntry() {
+        return new RankingEntry(
+            sessionId,
+            minigameId,
+            teamSession.getTeamId(),
+            teamSession.getTeamSizeCategory(),
+            createParticipantSnapshot(),
+            activeTimeTracker.snapshot().accumulatedActiveTime(),
+            finishedAt == null ? Instant.now() : finishedAt
+        );
+    }
+
+    public synchronized TeamTimingSnapshot createTeamTimingSnapshot(int completedSessions) {
+        return new TeamTimingSnapshot(
+            teamSession.getTeamId(),
+            teamSession.getTeamSizeCategory(),
+            activeTimeTracker.snapshot().accumulatedActiveTime(),
+            completedSessions,
+            finishedAt == null ? Instant.now() : finishedAt
+        );
+    }
+
+    private synchronized void recordLifecycleTiming(GameLifecycleState previousState, GameLifecycleState nextState) {
         Instant now = Instant.now();
+
+        if (!previousState.countsAsActiveGameplay() && nextState.countsAsActiveGameplay()) {
+            activeTimeTracker.resume();
+        } else if (previousState.countsAsActiveGameplay() && !nextState.countsAsActiveGameplay()) {
+            activeTimeTracker.pause();
+        }
 
         switch (nextState) {
             case STARTING -> {
@@ -212,5 +272,11 @@ public final class GameSession {
             default -> {
             }
         }
+    }
+
+    private List<MatchParticipantSnapshot> createParticipantSnapshot() {
+        return teamSession.getPlayers().stream()
+            .map(player -> new MatchParticipantSnapshot(player.getPlayerId(), player.getPlayerName()))
+            .toList();
     }
 }
