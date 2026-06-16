@@ -1,17 +1,9 @@
 {
-  "Group": "${group}",
-  "Name": "${name}",
-  "Version": "${version}",
-  "Description": "${description}",
-  "Authors": [
-    {
-      "Name": "LynnWorks"
-    }
-  ],
-  "Website": "https://lynnworks.net/",
-  "Main": "${main_class}",
-  "ServerVersion": "*",
-  "Dependencies": {},
-  "OptionalDependencies": {},
-  "DisabledByDefault": false
+  "Group": "com.lynnaris",
+  "Name": "AKOS",
+  "Version": "1.0.0",
+  "Description": "AKOS: A horror-themed mod for the Hytale Game Jam 2026",
+  "Authors": [{"Name": "KyoSleep1"}],
+  "Main": "com.lynnaris.akos.AKOSPlugin",
+  "LoadOrder": "POSTWORLD"
 }

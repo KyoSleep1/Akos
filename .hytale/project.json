@@ -1,0 +1,10 @@
+{
+  "groupId": "com.lynnaris",
+  "artifactId": "akos",
+  "modName": "AKOS",
+  "version": "1.0.0",
+  "buildSystem": "Gradle",
+  "language": "Java",
+  "jarPath": "build/libs/akos-1.0.0.jar",
+  "buildTask": "shadowJar"
+}
