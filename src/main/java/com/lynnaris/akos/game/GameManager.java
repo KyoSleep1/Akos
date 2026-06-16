@@ -4,6 +4,9 @@ import com.lynnaris.akos.game.exception.GameLifecycleException;
 import com.lynnaris.akos.game.player.PlayerSessionState;
 import com.lynnaris.akos.game.registry.MinigameRegistry;
 import com.lynnaris.akos.game.snapshot.GameSessionSnapshot;
+import com.lynnaris.akos.game.storage.StorageException;
+import com.lynnaris.akos.game.storage.StorageManager;
+import com.lynnaris.akos.game.storage.StorageProvider;
 import com.lynnaris.akos.game.team.TeamSession;
 import com.lynnaris.akos.minigame.AbstractMinigame;
 import com.lynnaris.akos.minigame.MinigameDefinition;
@@ -14,21 +17,44 @@ import java.util.concurrent.locks.ReentrantLock;
 
 public final class GameManager {
 
-  // Hytale can dispatch lifecycle-adjacent work from different threads, so manager state
-  // changes need to be serialized instead of relying on call ordering.
+  private static final long AUTOSAVE_INTERVAL_TICKS = 20L;
   private static final ReentrantLock STATE_LOCK = new ReentrantLock();
+
   private static GameLifecycleState currentState = GameLifecycleState.IDLE;
   private static GameSession currentSession;
   private static AbstractMinigame activeMinigame;
+  private static StorageProvider storageProvider = StorageProvider.noStorage();
 
   private GameManager() {
   }
 
-  public static void reset() {
+  public static void init() {
     STATE_LOCK.lock();
 
     try {
       resetActiveState();
+      storageProvider = StorageManager.getProvider();
+
+      try {
+        restorePersistedSession();
+      } catch (RuntimeException exception) {
+        throw new StorageException("Failed to restore persisted session.", exception);
+      }
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static void shutdown() {
+    STATE_LOCK.lock();
+
+    try {
+      if (currentSession != null && currentState.isInProgress()) {
+        saveCurrentSession();
+      }
+
+      resetActiveState();
+      storageProvider = StorageProvider.noStorage();
     } finally {
       STATE_LOCK.unlock();
     }
@@ -58,6 +84,7 @@ public final class GameManager {
 
         minigame.onStart(session);
         transitionCurrentSession(GameLifecycleState.RUNNING);
+        saveCurrentSession();
         return session;
       } catch (RuntimeException exception) {
         resetActiveState();
@@ -82,6 +109,7 @@ public final class GameManager {
         activeMinigame.onStop(currentSession);
         transitionCurrentSession(GameLifecycleState.FINISHED);
         activeMinigame.onSessionComplete(currentSession);
+        clearPersistedSession();
         return currentSession;
       } finally {
         activeMinigame = null;
@@ -121,6 +149,7 @@ public final class GameManager {
         minigame.onRestore(session);
 
         transitionCurrentSession(restoredState);
+        saveCurrentSession();
         return session;
       } catch (RuntimeException exception) {
         resetActiveState();
@@ -138,6 +167,7 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       PlayerSessionState playerState = session.disconnectPlayer(playerId);
       activeMinigame.onPlayerDisconnect(session, playerState);
+      saveCurrentSession();
       return playerState;
     } finally {
       STATE_LOCK.unlock();
@@ -151,6 +181,7 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       PlayerSessionState playerState = session.reconnectPlayer(playerId);
       activeMinigame.onPlayerReconnect(session, playerState);
+      saveCurrentSession();
       return playerState;
     } finally {
       STATE_LOCK.unlock();
@@ -164,6 +195,7 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       PlayerSessionState playerState = session.markPlayerDead(playerId);
       activeMinigame.onPlayerDeath(session, playerState);
+      saveCurrentSession();
       return playerState;
     } finally {
       STATE_LOCK.unlock();
@@ -177,6 +209,11 @@ public final class GameManager {
       GameSession session = requireRunningSession();
       activeMinigame.onTick(session);
       session.recordTick();
+
+      if (session.getTickCount() % AUTOSAVE_INTERVAL_TICKS == 0) {
+        saveCurrentSession();
+      }
+
       return session;
     } finally {
       STATE_LOCK.unlock();
@@ -203,6 +240,22 @@ public final class GameManager {
     try {
       Objects.requireNonNull(snapshot, "snapshot");
       return restoreActiveSession(GameSession.restore(snapshot));
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static Optional<GameSession> restorePersistedSession() {
+    STATE_LOCK.lock();
+
+    try {
+      Optional<GameSessionSnapshot> snapshot = storageProvider.loadActiveSession();
+
+      if (snapshot.isEmpty()) {
+        return Optional.empty();
+      }
+
+      return Optional.of(restoreSavedSession(snapshot.get()));
     } finally {
       STATE_LOCK.unlock();
     }
@@ -249,6 +302,18 @@ public final class GameManager {
     activeMinigame = null;
     currentSession = null;
     currentState = GameLifecycleState.IDLE;
+  }
+
+  private static void saveCurrentSession() {
+    if (currentSession == null) {
+      throw new GameLifecycleException("There is no current session to persist.");
+    }
+
+    storageProvider.saveActiveSession(currentSession.snapshot());
+  }
+
+  private static void clearPersistedSession() {
+    storageProvider.clearActiveSession();
   }
 
   public static Optional<String> getCurrentGameId() {

@@ -5,6 +5,7 @@ import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
 import com.hypixel.hytale.logger.HytaleLogger;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.registry.MinigameRegistry;
+import com.lynnaris.akos.game.storage.StorageManager;
 
 import javax.annotation.Nonnull;
 import java.util.logging.Level;
@@ -21,21 +22,24 @@ public class AkosPlugin extends JavaPlugin {
 
     @Override
     protected void setup() {
-        LOGGER.at(Level.INFO).log("[AKOS] Setting up...");
-        GameManager.reset();
+        LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Setting up...");
+        StorageManager.init();
+        LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Storage provider: " + StorageManager.describeProvider());
         MinigameRegistry.init();
-        LOGGER.at(Level.INFO).log("[AKOS] Setup complete!");
+        GameManager.init();
+        LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Setup complete!");
     }
 
     @Override
     protected void start() {
-        LOGGER.at(Level.INFO).log("[AKOS] Started!");
+        LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Started!");
     }
 
     @Override
     protected void shutdown() {
-        LOGGER.at(Level.INFO).log("[AKOS] Shutting down...");
-        GameManager.reset();
+        LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Shutting down...");
+        GameManager.shutdown();
+        StorageManager.shutdown();
         MinigameRegistry.clear();
         instance = null;
     }
