@@ -1,7 +1,7 @@
 {
   "groupId": "com.lynnaris",
   "artifactId": "akos",
-  "modName": "AKOS",
+  "modName": "Akos",
   "version": "1.0.0",
   "buildSystem": "Gradle",
   "language": "Java",

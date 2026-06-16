@@ -1,9 +1,9 @@
 {
   "Group": "com.lynnaris",
-  "Name": "AKOS",
+  "Name": "Akos",
   "Version": "1.0.0",
-  "Description": "AKOS: A horror-themed mod for the Hytale Game Jam 2026",
+  "Description": "Akos: A horror-themed mod for the Hytale Game Jam 2026",
   "Authors": [{"Name": "KyoSleep1"}],
-  "Main": "com.lynnaris.akos.AKOSPlugin",
+  "Main": "com.lynnaris.akos.AkosPlugin",
   "LoadOrder": "POSTWORLD"
 }
