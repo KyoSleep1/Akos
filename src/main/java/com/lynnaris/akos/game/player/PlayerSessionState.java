@@ -14,6 +14,7 @@ public final class PlayerSessionState {
     private final String playerName;
     private final boolean registered;
     private final Map<String, Object> restoredState = new LinkedHashMap<>();
+
     private boolean connected = true;
     private boolean reconnectEligible;
     private PlayerLifeState lifeState = PlayerLifeState.ALIVE;
@@ -32,58 +33,6 @@ public final class PlayerSessionState {
 
     public static PlayerSessionState registered(UUID playerId, String playerName) {
         return new PlayerSessionState(playerId, playerName, true);
-    }
-
-    public UUID getPlayerId() {
-        return playerId;
-    }
-
-    public String getPlayerName() {
-        return playerName;
-    }
-
-    public boolean isRegistered() {
-        return registered;
-    }
-
-    public boolean isConnected() {
-        return connected;
-    }
-
-    public boolean isDisconnected() {
-        return !connected;
-    }
-
-    public PlayerLifeState getLifeState() {
-        return lifeState;
-    }
-
-    public boolean isAlive() {
-        return lifeState == PlayerLifeState.ALIVE;
-    }
-
-    public boolean isDead() {
-        return lifeState == PlayerLifeState.DEAD;
-    }
-
-    public boolean isReconnectEligible() {
-        return reconnectEligible;
-    }
-
-    public boolean canReconnect() {
-        return registered && isAlive() && isDisconnected() && reconnectEligible;
-    }
-
-    public String getProxyEntityId() {
-        return proxyEntityId;
-    }
-
-    public void setProxyEntityId(String proxyEntityId) {
-        this.proxyEntityId = proxyEntityId;
-    }
-
-    public Map<String, Object> getRestoredState() {
-        return Collections.unmodifiableMap(restoredState);
     }
 
     public void putRestoredState(String key, Object value) {
@@ -131,5 +80,57 @@ public final class PlayerSessionState {
         if (key == null || key.isBlank()) {
             throw new SessionValidationException("Restored state key cannot be blank.");
         }
+    }
+
+    public UUID getPlayerId() {
+        return playerId;
+    }
+
+    public String getPlayerName() {
+        return playerName;
+    }
+
+    public boolean isNotRegistered() {
+        return !registered;
+    }
+
+    public boolean isConnected() {
+        return connected;
+    }
+
+    public boolean isDisconnected() {
+        return !connected;
+    }
+
+    public PlayerLifeState getLifeState() {
+        return lifeState;
+    }
+
+    public boolean isAlive() {
+        return lifeState == PlayerLifeState.ALIVE;
+    }
+
+    public boolean isDead() {
+        return lifeState == PlayerLifeState.DEAD;
+    }
+
+    public boolean isReconnectEligible() {
+        return reconnectEligible;
+    }
+
+    public boolean canReconnect() {
+        return registered && isAlive() && isDisconnected() && reconnectEligible;
+    }
+
+    public String getProxyEntityId() {
+        return proxyEntityId;
+    }
+
+    public void setProxyEntityId(String proxyEntityId) {
+        this.proxyEntityId = proxyEntityId;
+    }
+
+    public Map<String, Object> getRestoredState() {
+        return Collections.unmodifiableMap(restoredState);
     }
 }

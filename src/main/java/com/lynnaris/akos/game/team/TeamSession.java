@@ -27,7 +27,7 @@ public final class TeamSession {
         this.teamId = Objects.requireNonNull(teamId, "teamId");
         Objects.requireNonNull(players, "players");
 
-        if (players.size() < MIN_PLAYERS || players.size() > MAX_PLAYERS) {
+        if (players.isEmpty() || players.size() > MAX_PLAYERS) {
             throw new SessionValidationException(
                 "Team size must be between " + MIN_PLAYERS + " and " + MAX_PLAYERS + " players."
             );
@@ -40,7 +40,7 @@ public final class TeamSession {
                 throw new SessionValidationException("Team players cannot contain null entries.");
             }
 
-            if (!player.isRegistered()) {
+            if (player.isNotRegistered()) {
                 throw new SessionValidationException(
                     "Player '" + player.getPlayerName() + "' must be registered before joining a team session."
                 );

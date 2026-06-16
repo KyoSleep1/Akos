@@ -83,7 +83,7 @@ public final class GameSession {
     public PlayerSessionState requireRegisteredPlayer(UUID playerId) {
         PlayerSessionState playerState = teamSession.requirePlayer(playerId);
 
-        if (!playerState.isRegistered()) {
+        if (playerState.isNotRegistered()) {
             throw new SessionValidationException("Player '" + playerId + "' is not registered for this session.");
         }
 

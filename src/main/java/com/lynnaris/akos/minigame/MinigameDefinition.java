@@ -15,13 +15,19 @@ public record MinigameDefinition(String id, Supplier<? extends AbstractMinigame>
         Objects.requireNonNull(factory, "factory");
     }
 
-    public AbstractMinigame create() {
+    public AbstractMinigame create(boolean nullCheck) {
         AbstractMinigame minigame = factory.get();
 
         if (minigame == null) {
-            throw new MinigameRegistryException("Minigame factory for '" + id + "' returned null.");
+            if(nullCheck) {
+                throw new MinigameRegistryException("Minigame factory for '" + id + "' returned null.");
+            }
         }
 
         return minigame;
+    }
+
+    public AbstractMinigame create() {
+        return create(false);
     }
 }

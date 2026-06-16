@@ -5,166 +5,164 @@ import com.lynnaris.akos.game.player.PlayerSessionState;
 import com.lynnaris.akos.game.registry.MinigameRegistry;
 import com.lynnaris.akos.game.team.TeamSession;
 import com.lynnaris.akos.minigame.AbstractMinigame;
-import com.lynnaris.akos.minigame.MinigameDefinition;
 
-import java.util.Collection;
+import com.lynnaris.akos.minigame.MinigameDefinition;
 import java.util.Objects;
 import java.util.Optional;
 
 public final class GameManager {
 
-    private final MinigameRegistry registry;
-    private GameLifecycleState currentState = GameLifecycleState.IDLE;
-    private GameSession currentSession;
-    private AbstractMinigame activeMinigame;
+  private static GameLifecycleState currentState = GameLifecycleState.IDLE;
+  private static GameSession currentSession;
+  private static AbstractMinigame activeMinigame;
 
-    public GameManager(MinigameRegistry registry) {
-        this.registry = Objects.requireNonNull(registry, "registry");
+  private GameManager() {
+  }
+
+  public static GameSession start(String gameId, TeamSession teamSession) {
+    requireStartable();
+
+    final AbstractMinigame minigame = MinigameRegistry.find(gameId)
+        .map(MinigameDefinition::create)
+        .orElseThrow(() -> new GameLifecycleException(
+            "No minigame found with id '" + gameId + "'."
+        ));
+
+    GameSession session = GameSession.create(gameId, teamSession);
+
+    try {
+      activeMinigame = minigame;
+      currentSession = session;
+      currentState = session.getLifecycleState();
+
+      minigame.onSessionCreate(session);
+      transitionCurrentSession(GameLifecycleState.STARTING);
+
+      minigame.onStart(session);
+      transitionCurrentSession(GameLifecycleState.RUNNING);
+      return session;
+    } catch (RuntimeException exception) {
+      resetActiveState();
+      throw exception;
+    }
+  }
+
+  public static GameSession stop() {
+    if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
+      throw new GameLifecycleException("There is no active minigame to stop.");
     }
 
-    public void register(MinigameDefinition definition) {
-        registry.register(definition);
-        definition.create().onRegister();
+    transitionCurrentSession(GameLifecycleState.STOPPING);
+
+    try {
+      activeMinigame.onStop(currentSession);
+      transitionCurrentSession(GameLifecycleState.FINISHED);
+      activeMinigame.onSessionComplete(currentSession);
+      return currentSession;
+    } finally {
+      activeMinigame = null;
+    }
+  }
+
+  public static GameSession restoreActiveSession(GameSession session) {
+    requireStartable();
+    Objects.requireNonNull(session, "session");
+
+    GameLifecycleState restoredState = session.getLifecycleState();
+
+    if (restoredState.canStartNewSession() || restoredState == GameLifecycleState.RESTORING) {
+      throw new GameLifecycleException("Only interrupted sessions can be restored.");
     }
 
-    public GameSession start(String gameId, TeamSession teamSession) {
-        requireStartable();
+    final String minigameId = session.getMinigameId();
+    final AbstractMinigame minigame = MinigameRegistry.find(minigameId)
+        .map(MinigameDefinition::create)
+        .orElseThrow(() -> new GameLifecycleException(
+            "No minigame found with id '" + minigameId + "'."
+        ));
 
-        AbstractMinigame minigame = registry.get(gameId).create();
-        GameSession session = GameSession.create(gameId, teamSession);
+    try {
+      activeMinigame = minigame;
+      currentSession = session;
 
-        try {
-            activeMinigame = minigame;
-            currentSession = session;
-            currentState = session.getLifecycleState();
+      session.transitionTo(GameLifecycleState.RESTORING);
+      currentState = session.getLifecycleState();
 
-            minigame.onSessionCreate(session);
-            transitionCurrentSession(GameLifecycleState.STARTING);
+      minigame.onRestore(session);
 
-            minigame.onStart(session);
-            transitionCurrentSession(GameLifecycleState.RUNNING);
-            return session;
-        } catch (RuntimeException exception) {
-            resetActiveState(GameLifecycleState.IDLE);
-            throw exception;
-        }
+      transitionCurrentSession(restoredState);
+      return session;
+    } catch (RuntimeException exception) {
+      resetActiveState();
+      throw exception;
+    }
+  }
+
+  public static PlayerSessionState disconnectPlayer(java.util.UUID playerId) {
+    GameSession session = requireActiveSession();
+    PlayerSessionState playerState = session.disconnectPlayer(playerId);
+    activeMinigame.onPlayerDisconnect(session, playerState);
+    return playerState;
+  }
+
+  public static PlayerSessionState reconnectPlayer(java.util.UUID playerId) {
+    GameSession session = requireActiveSession();
+    PlayerSessionState playerState = session.reconnectPlayer(playerId);
+    activeMinigame.onPlayerReconnect(session, playerState);
+    return playerState;
+  }
+
+  public static PlayerSessionState markPlayerDead(java.util.UUID playerId) {
+    GameSession session = requireActiveSession();
+    PlayerSessionState playerState = session.markPlayerDead(playerId);
+    activeMinigame.onPlayerDeath(session, playerState);
+    return playerState;
+  }
+
+  private static void requireStartable() {
+    if (!currentState.canStartNewSession()) {
+      throw new GameLifecycleException(
+          "Cannot start a new minigame while the current state is " + currentState + "."
+      );
+    }
+  }
+
+  private static GameSession requireActiveSession() {
+    if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
+      throw new GameLifecycleException("There is no active session to update.");
     }
 
-    public GameSession stop() {
-        if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
-            throw new GameLifecycleException("There is no active minigame to stop.");
-        }
+    return currentSession;
+  }
 
-        transitionCurrentSession(GameLifecycleState.STOPPING);
-
-        try {
-            activeMinigame.onStop(currentSession);
-            transitionCurrentSession(GameLifecycleState.FINISHED);
-            activeMinigame.onSessionComplete(currentSession);
-            return currentSession;
-        } finally {
-            activeMinigame = null;
-        }
+  private static void transitionCurrentSession(GameLifecycleState nextState) {
+    if (currentSession == null) {
+      throw new GameLifecycleException("There is no current session to transition.");
     }
 
-    public GameSession restoreActiveSession(GameSession session) {
-        requireStartable();
-        Objects.requireNonNull(session, "session");
+    currentSession.transitionTo(nextState);
+    currentState = currentSession.getLifecycleState();
+  }
 
-        GameLifecycleState restoredState = session.getLifecycleState();
+  private static void resetActiveState() {
+    activeMinigame = null;
+    currentSession = null;
+    currentState = GameLifecycleState.IDLE;
+  }
 
-        if (restoredState.canStartNewSession() || restoredState == GameLifecycleState.RESTORING) {
-            throw new GameLifecycleException("Only interrupted sessions can be restored.");
-        }
+  public static Optional<String> getCurrentGameId() {
+    return getCurrentSession().map(GameSession::getMinigameId);
+  }
 
-        AbstractMinigame minigame = registry.get(session.getMinigameId()).create();
+  public static Optional<GameSession> getCurrentSession() {
+    return Optional.ofNullable(currentSession);
+  }
 
-        try {
-            activeMinigame = minigame;
-            currentSession = session;
+  public static GameLifecycleState getCurrentState() {
+    return currentState;
+  }
 
-            session.transitionTo(GameLifecycleState.RESTORING);
-            currentState = session.getLifecycleState();
-
-            minigame.onRestore(session);
-
-            transitionCurrentSession(restoredState);
-            return session;
-        } catch (RuntimeException exception) {
-            resetActiveState(GameLifecycleState.IDLE);
-            throw exception;
-        }
-    }
-
-    public PlayerSessionState disconnectPlayer(java.util.UUID playerId) {
-        GameSession session = requireActiveSession();
-        PlayerSessionState playerState = session.disconnectPlayer(playerId);
-        activeMinigame.onPlayerDisconnect(session, playerState);
-        return playerState;
-    }
-
-    public PlayerSessionState reconnectPlayer(java.util.UUID playerId) {
-        GameSession session = requireActiveSession();
-        PlayerSessionState playerState = session.reconnectPlayer(playerId);
-        activeMinigame.onPlayerReconnect(session, playerState);
-        return playerState;
-    }
-
-    public PlayerSessionState markPlayerDead(java.util.UUID playerId) {
-        GameSession session = requireActiveSession();
-        PlayerSessionState playerState = session.markPlayerDead(playerId);
-        activeMinigame.onPlayerDeath(session, playerState);
-        return playerState;
-    }
-
-    public Optional<String> getCurrentGameId() {
-        return getCurrentSession().map(GameSession::getMinigameId);
-    }
-
-    public Optional<GameSession> getCurrentSession() {
-        return Optional.ofNullable(currentSession);
-    }
-
-    public GameLifecycleState getCurrentState() {
-        return currentState;
-    }
-
-    public boolean isRunning() {
-        return currentState == GameLifecycleState.RUNNING;
-    }
-
-    public Collection<MinigameDefinition> getRegisteredGames() {
-        return registry.getAll();
-    }
-
-    private void requireStartable() {
-        if (!currentState.canStartNewSession()) {
-            throw new GameLifecycleException(
-                "Cannot start a new minigame while the current state is " + currentState + "."
-            );
-        }
-    }
-
-    private GameSession requireActiveSession() {
-        if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
-            throw new GameLifecycleException("There is no active session to update.");
-        }
-
-        return currentSession;
-    }
-
-    private void transitionCurrentSession(GameLifecycleState nextState) {
-        if (currentSession == null) {
-            throw new GameLifecycleException("There is no current session to transition.");
-        }
-
-        currentSession.transitionTo(nextState);
-        currentState = currentSession.getLifecycleState();
-    }
-
-    private void resetActiveState(GameLifecycleState state) {
-        activeMinigame = null;
-        currentSession = null;
-        currentState = state;
-    }
+  public static boolean isRunning() {
+    return currentState == GameLifecycleState.RUNNING;
+  }
 }
