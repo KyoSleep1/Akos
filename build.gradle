@@ -1,0 +1,180 @@
+plugins {
+    id 'java'
+    id 'java-library'
+    id 'idea'
+    id 'org.jetbrains.gradle.plugin.idea-ext' version '1.1.8'
+    id 'maven-publish'
+    id "hytale-mod" version "0.+"
+}
+
+group = "net.lynnworks"
+version = project.property('version')
+
+repositories {
+    mavenCentral()
+    maven {
+        url = uri("https://maven.hytale-modding.info/releases")
+        name = "HytaleModdingReleases"
+    }
+    maven {
+        name "lynnworks"
+        url "https://maven.lynnworks.net/releases"
+        credentials {
+            username = providers.gradleProperty('lynnUser').orNull
+            password = providers.gradleProperty('lynnPassword').orNull
+        }
+    }
+}
+
+dependencies {
+    api("org.projectlombok:lombok:${project.lombok_version}")
+}
+
+hytale {
+    // uncomment if you want to add the Assets.zip file to your external libraries;
+    // CAUTION, this file is very big and might make your IDE unresponsive for some time!
+    // addAssetsDependency = true
+    if (project.usePrerelease == "true") {
+        updateChannel = "pre-release"
+    }
+}
+
+processResources {
+    // Root: net.lynnworks.<id>
+    // Sub:  net.lynnworks.<id>.<subproject>
+    def basePackage = "${project.group}.${project.property('id')}" +
+            (project == rootProject ? "" : ".${project.property('name')}")
+
+    def propertiesMap = [
+            group       : project.group,
+            version     : project.property('version'),
+            name        : rootProject.property('name'),
+            id          : project.property('id'),
+            package_name: basePackage,
+            main_class  : "${basePackage}.${rootProject.property('name')}",
+            description : project.property('description')
+    ]
+
+    inputs.properties(propertiesMap)
+
+    filesMatching(['**/config.json', '**/manifest.json']) {
+        expand(propertiesMap)
+    }
+}
+
+def syncAssets = tasks.register("syncAssets", Copy) {
+    group = "hytale"
+    description = "Automatically syncs assets from Build back to Source after server stops."
+
+    // Take from the temporary build folder (Where the game saved changes)
+    from(layout.buildDirectory.dir("resources/main"))
+
+    // Copy into your actual project source (Where your code lives)
+    into("src/main/resources")
+
+    // IMPORTANT: Protect the manifest template from being overwritten
+    exclude("manifest.json")
+
+    // If a file exists, overwrite it with the new version from the game
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+
+    doLast {
+        println("Assets successfully synced from Game to Source Code!")
+    }
+}
+
+afterEvaluate {
+    // Now Gradle will find it, because the plugin has finished working
+    def targetTask = tasks.findByName("runServer") ?: tasks.findByName("server")
+
+    if (targetTask != null) {
+        targetTask.finalizedBy(syncAssets)
+        logger.lifecycle("Specific task '${targetTask.name}' hooked for auto-sync.")
+    } else {
+        logger.warn("Could not find 'runServer' or 'server' task to hook auto-sync into.")
+    }
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
+
+tasks.named('jar', Jar) {
+    archiveClassifier.set("")
+    archiveBaseName.set("${rootProject.name}")
+}
+
+tasks.register('copyJarToOut', Copy) {
+    dependsOn tasks.named('jar')
+    from { tasks.named('jar').get().archiveFile }
+    into { file("$rootDir/build/${project.findProperty('version') ?: rootProject.version}/${rootProject.name}") }
+}
+
+tasks.named('assemble') {
+    finalizedBy tasks.named('copyJarToOut')
+}
+
+tasks.register('cleanupBuildLibs', Delete) {
+    dependsOn tasks.named('copyJarToOut')
+    delete fileTree("${buildDir}/libs").matching { include '*.jar' }
+}
+tasks.named('assemble') {
+    finalizedBy tasks.named('cleanupBuildLibs')
+}
+
+tasks.register('sourcesJar', Jar) {
+    archiveClassifier.set('sources')
+    from sourceSets.main.allSource
+}
+
+tasks.register('javadocJar', Jar) {
+    dependsOn tasks.named('javadoc')
+    archiveClassifier.set('javadoc')
+    from { tasks.named('javadoc').get().destinationDir }
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+publishing {
+    publishing {
+        publications {
+            create("mavenJava", MavenPublication) {
+                from components["java"]
+                artifact tasks.named("sourcesJar")
+                artifact tasks.named("javadocJar")
+            }
+        }
+    }
+
+    def versionStr = project.version.toString()
+    def isSnapshot = versionStr.endsWith('-SNAPSHOT')
+
+    def publishUrl = isSnapshot ? providers.gradleProperty('mavenSnapshotsUrl').orNull :
+            providers.gradleProperty('mavenReleasesUrl').orNull
+    def publishUser = providers.gradleProperty('lynnUser').orNull
+    def publishPass = providers.gradleProperty('lynnPassword').orNull
+
+    if (!publishUrl) {
+        throw new GradleException("No publish URL configured for ${isSnapshot ? 'snapshots' : 'releases'}. " +
+                "Set ${isSnapshot ? 'mavenSnapshotsUrl' : 'mavenReleasesUrl'} in gradle.properties.")
+    }
+
+    if (!publishUser || !publishPass) {
+        throw new GradleException("Publishing credentials missing (lynnUser/lynnPassword). Add them to ~/.gradle/gradle.properties.")
+    }
+
+    repositories {
+        maven {
+            url publishUrl
+            credentials {
+                username = publishUser
+                password = publishPass
+            }
+        }
+    }
+}

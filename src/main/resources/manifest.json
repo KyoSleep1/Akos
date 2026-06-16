@@ -1,0 +1,17 @@
+{
+  "Group": "${group}",
+  "Name": "${name}",
+  "Version": "${version}",
+  "Description": "${description}",
+  "Authors": [
+    {
+      "Name": "LynnWorks"
+    }
+  ],
+  "Website": "https://lynnworks.net/",
+  "Main": "${main_class}",
+  "ServerVersion": "*",
+  "Dependencies": {},
+  "OptionalDependencies": {},
+  "DisabledByDefault": false
+}
