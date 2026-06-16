@@ -2,7 +2,7 @@ package com.lynnaris.akos.game.team;
 
 import com.lynnaris.akos.game.exception.SessionValidationException;
 import com.lynnaris.akos.game.player.PlayerSessionState;
-
+import com.lynnaris.akos.game.snapshot.TeamSessionSnapshot;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -90,5 +90,24 @@ public final class TeamSession {
         }
 
         return playerState;
+    }
+
+    public TeamSessionSnapshot snapshot() {
+        return new TeamSessionSnapshot(
+            teamId,
+            players.values().stream()
+                .map(PlayerSessionState::snapshot)
+                .toList()
+        );
+    }
+
+    public static TeamSession restore(TeamSessionSnapshot snapshot) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        return new TeamSession(
+            snapshot.teamId(),
+            snapshot.players().stream()
+                .map(PlayerSessionState::restore)
+                .toList()
+        );
     }
 }
