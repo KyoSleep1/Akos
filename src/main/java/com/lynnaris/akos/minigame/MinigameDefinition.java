@@ -19,7 +19,7 @@ public record MinigameDefinition(String id, Supplier<? extends AbstractMinigame>
         AbstractMinigame minigame = factory.get();
 
         if (minigame == null) {
-            if(nullCheck) {
+            if (nullCheck) {
                 throw new MinigameRegistryException("Minigame factory for '" + id + "' returned null.");
             }
         }
@@ -28,6 +28,6 @@ public record MinigameDefinition(String id, Supplier<? extends AbstractMinigame>
     }
 
     public AbstractMinigame create() {
-        return create(false);
+        return create(true);
     }
 }

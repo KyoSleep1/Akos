@@ -6,35 +6,82 @@ import com.lynnaris.akos.minigame.MinigameDefinition;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 public final class MinigameRegistry {
 
+  private static final ReadWriteLock DEFINITIONS_LOCK = new ReentrantReadWriteLock();
   private static final Map<String, MinigameDefinition> definitions = new LinkedHashMap<>();
 
   public static void init() {
+    clear();
   }
 
-  private static void register(MinigameDefinition definition) {
-    Objects.requireNonNull(definition, "definition");
+  public static void clear() {
+    DEFINITIONS_LOCK.writeLock().lock();
 
-    if (definitions.containsKey(definition.id())) {
-      throw new MinigameRegistryException(
-          "A minigame is already registered with id '" + definition.id() + "'."
-      );
+    try {
+      definitions.clear();
+    } finally {
+      DEFINITIONS_LOCK.writeLock().unlock();
     }
+  }
 
-    definitions.put(definition.id(), definition);
-    definition.create(true).onRegister();
+  public static void register(MinigameDefinition definition) {
+    DEFINITIONS_LOCK.writeLock().lock();
+
+    try {
+      Objects.requireNonNull(definition, "definition");
+
+      if (definitions.containsKey(definition.id())) {
+        throw new MinigameRegistryException(
+            "A minigame is already registered with id '" + definition.id() + "'."
+        );
+      }
+
+      definitions.put(definition.id(), definition);
+
+      try {
+        definition.create().onRegister();
+      } catch (RuntimeException exception) {
+        definitions.remove(definition.id());
+        throw exception;
+      }
+    } finally {
+      DEFINITIONS_LOCK.writeLock().unlock();
+    }
+  }
+
+  public static void registerAll(Collection<MinigameDefinition> minigames) {
+    Objects.requireNonNull(minigames, "minigames");
+
+    for (MinigameDefinition minigame : minigames) {
+      register(minigame);
+    }
   }
 
   public static Optional<MinigameDefinition> find(String gameId) {
-    return Optional.ofNullable(definitions.get(gameId));
+    DEFINITIONS_LOCK.readLock().lock();
+
+    try {
+      return Optional.ofNullable(definitions.get(gameId));
+    } finally {
+      DEFINITIONS_LOCK.readLock().unlock();
+    }
   }
 
   public static Collection<MinigameDefinition> getAll() {
-    return Collections.unmodifiableCollection(definitions.values());
+    DEFINITIONS_LOCK.readLock().lock();
+
+    try {
+      return Collections.unmodifiableList(List.copyOf(definitions.values()));
+    } finally {
+      DEFINITIONS_LOCK.readLock().unlock();
+    }
   }
 }

@@ -3,6 +3,7 @@ package com.lynnaris.akos;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
 import com.hypixel.hytale.logger.HytaleLogger;
+import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.registry.MinigameRegistry;
 
 import javax.annotation.Nonnull;
@@ -18,13 +19,10 @@ public class AkosPlugin extends JavaPlugin {
         instance = this;
     }
 
-    public static AkosPlugin getInstance() {
-        return instance;
-    }
-
     @Override
     protected void setup() {
         LOGGER.at(Level.INFO).log("[AKOS] Setting up...");
+        GameManager.reset();
         MinigameRegistry.init();
         LOGGER.at(Level.INFO).log("[AKOS] Setup complete!");
     }
@@ -37,6 +35,12 @@ public class AkosPlugin extends JavaPlugin {
     @Override
     protected void shutdown() {
         LOGGER.at(Level.INFO).log("[AKOS] Shutting down...");
+        GameManager.reset();
+        MinigameRegistry.clear();
         instance = null;
+    }
+
+    public static AkosPlugin getInstance() {
+        return instance;
     }
 }
