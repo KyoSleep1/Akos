@@ -13,5 +13,7 @@ final class AkosDebugCommand extends AbstractCommandCollection {
         addSubCommand(new DebugListGamesCommand());
         addSubCommand(new DebugInspectSessionCommand());
         addSubCommand(new DebugRegisterSaveTargetCommand());
+        addSubCommand(new DebugHistoryCommand());
+        addSubCommand(new DebugRankingsCommand());
     }
 }

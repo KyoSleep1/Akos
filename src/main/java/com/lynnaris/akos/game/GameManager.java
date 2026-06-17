@@ -3,15 +3,22 @@ package com.lynnaris.akos.game;
 import com.hypixel.hytale.logger.HytaleLogger;
 import com.lynnaris.akos.Reference;
 import com.lynnaris.akos.game.exception.GameLifecycleException;
+import com.lynnaris.akos.game.history.MatchHistoryEntry;
+import com.lynnaris.akos.game.history.MatchHistoryStore;
+import com.lynnaris.akos.game.history.MatchResult;
 import com.lynnaris.akos.game.player.PlayerEliminationCause;
 import com.lynnaris.akos.game.player.PlayerRecoveryState;
 import com.lynnaris.akos.game.player.PlayerSessionState;
+import com.lynnaris.akos.game.ranking.MinigameRankingSnapshot;
+import com.lynnaris.akos.game.ranking.RankingEntry;
+import com.lynnaris.akos.game.ranking.RankingStore;
 import com.lynnaris.akos.game.registry.MinigameRegistry;
 import com.lynnaris.akos.game.snapshot.GameSessionSnapshot;
 import com.lynnaris.akos.game.storage.StorageException;
 import com.lynnaris.akos.game.storage.StorageManager;
 import com.lynnaris.akos.game.storage.StorageProvider;
 import com.lynnaris.akos.game.team.TeamSession;
+import com.lynnaris.akos.game.team.TeamSizeCategory;
 import com.lynnaris.akos.game.world.WorldRestoreTarget;
 import com.lynnaris.akos.minigame.AbstractMinigame;
 import com.lynnaris.akos.minigame.MinigameDefinition;
@@ -31,6 +38,8 @@ public final class GameManager {
   private static GameSession currentSession;
   private static AbstractMinigame activeMinigame;
   private static StorageProvider storageProvider = StorageProvider.noStorage();
+  private static MatchHistoryStore historyStore = MatchHistoryStore.empty();
+  private static RankingStore rankingStore = RankingStore.empty();
 
   private GameManager() {
   }
@@ -41,6 +50,7 @@ public final class GameManager {
     try {
       resetActiveState();
       storageProvider = StorageManager.getProvider();
+      loadPersistentStores();
 
       try {
         restorePersistedSession();
@@ -62,6 +72,8 @@ public final class GameManager {
 
       resetActiveState();
       storageProvider = StorageProvider.noStorage();
+      historyStore = MatchHistoryStore.empty();
+      rankingStore = RankingStore.empty();
     } finally {
       STATE_LOCK.unlock();
     }
@@ -109,9 +121,15 @@ public final class GameManager {
   }
 
   public static GameSession stop() {
+    return complete(MatchResult.ABORTED);
+  }
+
+  public static GameSession complete(MatchResult result) {
     STATE_LOCK.lock();
 
     try {
+      Objects.requireNonNull(result, "result");
+
       if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
         throw new GameLifecycleException("There is no active minigame to stop.");
       }
@@ -126,6 +144,7 @@ public final class GameManager {
         activeMinigame.onStop(currentSession);
         transitionCurrentSession(GameLifecycleState.FINISHED);
         activeMinigame.onSessionComplete(currentSession);
+        recordFinishedSession(currentSession, result);
         clearPersistedSession();
         logLifecycle("Stopped minigame '" + currentSession.getMinigameId() + "' in session "
             + currentSession.getSessionId() + ".");
@@ -419,6 +438,7 @@ public final class GameManager {
 
       StorageManager.init();
       storageProvider = StorageManager.getProvider();
+      loadPersistentStores();
       logLifecycle("Reloaded storage provider: " + storageProvider.describe() + ".");
 
       if (currentSession == null || currentState.canStartNewSession()) {
@@ -482,6 +502,46 @@ public final class GameManager {
     }
   }
 
+  public static Collection<MatchHistoryEntry> getRunHistory() {
+    STATE_LOCK.lock();
+
+    try {
+      return historyStore.getAll();
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static Collection<MatchHistoryEntry> getRunHistory(String minigameId) {
+    STATE_LOCK.lock();
+
+    try {
+      return historyStore.getByMinigame(minigameId);
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static MinigameRankingSnapshot getRanking(String minigameId) {
+    STATE_LOCK.lock();
+
+    try {
+      return rankingStore.getMinigameRanking(minigameId);
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static Collection<RankingEntry> getRanking(String minigameId, TeamSizeCategory teamSizeCategory) {
+    STATE_LOCK.lock();
+
+    try {
+      return rankingStore.getEntries(minigameId, teamSizeCategory);
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
   private static void requireStartable() {
     if (!currentState.canStartNewSession()) {
       throw new GameLifecycleException(
@@ -539,6 +599,28 @@ public final class GameManager {
 
   private static void clearPersistedSession() {
     storageProvider.clearActiveSession();
+  }
+
+  private static void loadPersistentStores() {
+    historyStore = MatchHistoryStore.restore(storageProvider.loadRunHistory());
+    rankingStore = RankingStore.restore(storageProvider.loadRankings());
+  }
+
+  private static void recordFinishedSession(GameSession session, MatchResult result) {
+    if (historyStore.containsSession(session.getSessionId())) {
+      logLifecycle("Session " + session.getSessionId() + " was already present in match history.");
+      return;
+    }
+
+    historyStore.record(session.createHistoryEntry(result));
+    storageProvider.saveRunHistory(historyStore.snapshot());
+
+    if (result == MatchResult.COMPLETED) {
+      rankingStore.record(session.createRankingEntry());
+      storageProvider.saveRankings(rankingStore.snapshot());
+    }
+
+    logLifecycle("Recorded " + result + " match history for session " + session.getSessionId() + ".");
   }
 
   public static Optional<String> getCurrentGameId() {

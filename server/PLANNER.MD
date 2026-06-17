@@ -387,9 +387,9 @@ These should stay thin at first and consume the framework, not define it.
 
 ### Phase 9: Match History and Ranking Features
 
-- [ ] Save completed match history after each run.
-- [ ] Expose ranking queries by minigame and team-size category.
-- [ ] Validate that restored sessions do not corrupt history or rankings.
+- [x] Save completed match history after each run.
+- [x] Expose ranking queries by minigame and team-size category.
+- [x] Validate that restored sessions do not corrupt history or rankings.
 
 ### Phase 10: Game 1 - `Visceral Key`
 

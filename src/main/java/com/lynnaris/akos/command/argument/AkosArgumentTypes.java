@@ -2,6 +2,7 @@ package com.lynnaris.akos.command.argument;
 
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.GameSession;
+import com.lynnaris.akos.game.team.TeamSizeCategory;
 import com.lynnaris.akos.game.world.WorldRestoreTarget;
 import com.lynnaris.akos.minigame.MinigameDefinition;
 import java.util.Collection;
@@ -57,6 +58,16 @@ public final class AkosArgumentTypes {
                     .distinct()
                     .toList())
                 .orElseGet(List::of)
+        );
+    }
+
+    public static RuntimeStringArgumentType teamSizeCategories() {
+        return new RuntimeStringArgumentType(
+            "akos:team_size_category",
+            "1p|2p|3p|4p",
+            () -> java.util.Arrays.stream(TeamSizeCategory.values())
+                .map(TeamSizeCategory::getStorageKey)
+                .toList()
         );
     }
 

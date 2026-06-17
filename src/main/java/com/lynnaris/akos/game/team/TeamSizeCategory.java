@@ -35,4 +35,18 @@ public enum TeamSizeCategory {
             );
         };
     }
+
+    public static TeamSizeCategory fromStorageKey(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) {
+            throw new SessionValidationException("Team size category key cannot be blank.");
+        }
+
+        for (TeamSizeCategory category : values()) {
+            if (category.storageKey.equalsIgnoreCase(storageKey)) {
+                return category;
+            }
+        }
+
+        throw new SessionValidationException("Unknown team size category '" + storageKey + "'.");
+    }
 }
