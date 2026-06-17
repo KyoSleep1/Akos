@@ -15,13 +15,26 @@ public final class PlayerSessionState {
     private final boolean registered;
     private final Map<String, Object> restoredState = new LinkedHashMap<>();
 
-    private boolean connected = true;
+    private boolean connected;
     private boolean reconnectEligible;
-    private PlayerLifeState lifeState = PlayerLifeState.ALIVE;
+    private PlayerLifeState lifeState;
+    private PlayerEliminationCause eliminationCause;
     private String proxyEntityId;
+    private PlayerRecoveryState recoveryState;
 
     public PlayerSessionState(UUID playerId, String playerName, boolean registered) {
-        this(playerId, playerName, registered, true, false, PlayerLifeState.ALIVE, null, Map.of());
+        this(
+            playerId,
+            playerName,
+            registered,
+            true,
+            false,
+            PlayerLifeState.ALIVE,
+            PlayerEliminationCause.NONE,
+            null,
+            null,
+            Map.of()
+        );
     }
 
     private PlayerSessionState(
@@ -31,7 +44,9 @@ public final class PlayerSessionState {
         boolean connected,
         boolean reconnectEligible,
         PlayerLifeState lifeState,
+        PlayerEliminationCause eliminationCause,
         String proxyEntityId,
+        PlayerRecoveryState recoveryState,
         Map<String, Object> restoredState
     ) {
         this.playerId = Objects.requireNonNull(playerId, "playerId");
@@ -39,7 +54,9 @@ public final class PlayerSessionState {
         this.connected = connected;
         this.reconnectEligible = reconnectEligible;
         this.lifeState = Objects.requireNonNull(lifeState, "lifeState");
+        this.eliminationCause = Objects.requireNonNull(eliminationCause, "eliminationCause");
         this.proxyEntityId = proxyEntityId;
+        this.recoveryState = recoveryState;
 
         if (playerName == null || playerName.isBlank()) {
             throw new SessionValidationException("Player name cannot be blank.");
@@ -60,9 +77,9 @@ public final class PlayerSessionState {
             );
         }
 
-        if (lifeState == PlayerLifeState.DEAD && reconnectEligible) {
+        if (connected && proxyEntityId != null) {
             throw new SessionValidationException(
-                "Dead player '" + playerName + "' cannot be reconnect-eligible."
+                "Connected player '" + playerName + "' cannot have an active proxy entity."
             );
         }
     }
@@ -80,7 +97,9 @@ public final class PlayerSessionState {
             snapshot.connected(),
             snapshot.reconnectEligible(),
             snapshot.lifeState(),
+            snapshot.eliminationCause(),
             snapshot.proxyEntityId(),
+            snapshot.recoveryState(),
             snapshot.restoredState()
         );
     }
@@ -95,13 +114,20 @@ public final class PlayerSessionState {
         restoredState.remove(key);
     }
 
-    public synchronized void markDisconnected() {
+    public synchronized void markDisconnected(PlayerRecoveryState recoveryState, String proxyEntityId) {
         if (!connected) {
             throw new SessionValidationException("Player '" + playerName + "' is already disconnected.");
         }
 
         connected = false;
-        reconnectEligible = registered && isAlive();
+        reconnectEligible = registered;
+        this.recoveryState = recoveryState;
+
+        if (registered && isAlive()) {
+            this.proxyEntityId = validateProxyEntityId(proxyEntityId);
+        } else {
+            this.proxyEntityId = null;
+        }
     }
 
     public synchronized void markReconnected() {
@@ -115,21 +141,58 @@ public final class PlayerSessionState {
 
         connected = true;
         reconnectEligible = false;
+        proxyEntityId = null;
     }
 
     public synchronized void markDead() {
+        markDead(PlayerEliminationCause.ACTIVE_GAMEPLAY);
+    }
+
+    public synchronized void markDead(PlayerEliminationCause eliminationCause) {
+        Objects.requireNonNull(eliminationCause, "eliminationCause");
+
         if (isDead()) {
             return;
         }
 
         lifeState = PlayerLifeState.DEAD;
-        reconnectEligible = false;
+        this.eliminationCause = eliminationCause;
+        reconnectEligible = registered && isDisconnected();
+        proxyEntityId = null;
+    }
+
+    public synchronized void prepareForSessionRestore(String proxyEntityId) {
+        if (connected) {
+            connected = false;
+        }
+
+        reconnectEligible = registered;
+
+        if (registered && isAlive()) {
+            if (this.proxyEntityId == null) {
+                this.proxyEntityId = validateProxyEntityId(proxyEntityId);
+            }
+        } else {
+            this.proxyEntityId = null;
+        }
+    }
+
+    public synchronized void refreshRecoveryState(PlayerRecoveryState recoveryState) {
+        this.recoveryState = recoveryState;
     }
 
     private void validateStateKey(String key) {
         if (key == null || key.isBlank()) {
             throw new SessionValidationException("Restored state key cannot be blank.");
         }
+    }
+
+    private String validateProxyEntityId(String proxyEntityId) {
+        if (proxyEntityId == null || proxyEntityId.isBlank()) {
+            throw new SessionValidationException("Proxy entity id cannot be blank.");
+        }
+
+        return proxyEntityId;
     }
 
     public UUID getPlayerId() {
@@ -160,6 +223,10 @@ public final class PlayerSessionState {
         return lifeState;
     }
 
+    public synchronized PlayerEliminationCause getEliminationCause() {
+        return eliminationCause;
+    }
+
     public synchronized boolean isAlive() {
         return lifeState == PlayerLifeState.ALIVE;
     }
@@ -173,7 +240,11 @@ public final class PlayerSessionState {
     }
 
     public synchronized boolean canReconnect() {
-        return registered && isAlive() && isDisconnected() && reconnectEligible;
+        return registered && isDisconnected() && reconnectEligible;
+    }
+
+    public synchronized boolean canResumeControl() {
+        return registered && connected && isAlive();
     }
 
     public synchronized String getProxyEntityId() {
@@ -182,6 +253,10 @@ public final class PlayerSessionState {
 
     public synchronized void setProxyEntityId(String proxyEntityId) {
         this.proxyEntityId = proxyEntityId;
+    }
+
+    public synchronized PlayerRecoveryState getRecoveryState() {
+        return recoveryState;
     }
 
     public synchronized Map<String, Object> getRestoredState() {
@@ -196,7 +271,9 @@ public final class PlayerSessionState {
             connected,
             reconnectEligible,
             lifeState,
+            eliminationCause,
             proxyEntityId,
+            recoveryState,
             restoredState
         );
     }

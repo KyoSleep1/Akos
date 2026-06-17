@@ -5,6 +5,8 @@ import com.lynnaris.akos.game.exception.SessionValidationException;
 import com.lynnaris.akos.game.history.MatchHistoryEntry;
 import com.lynnaris.akos.game.history.MatchParticipantSnapshot;
 import com.lynnaris.akos.game.history.MatchResult;
+import com.lynnaris.akos.game.player.PlayerEliminationCause;
+import com.lynnaris.akos.game.player.PlayerRecoveryState;
 import com.lynnaris.akos.game.player.PlayerSessionState;
 import com.lynnaris.akos.game.ranking.RankingEntry;
 import com.lynnaris.akos.game.snapshot.GameSessionSnapshot;
@@ -149,21 +151,78 @@ public final class GameSession {
     }
 
     public synchronized PlayerSessionState disconnectPlayer(UUID playerId) {
+        return disconnectPlayer(playerId, null);
+    }
+
+    public synchronized PlayerSessionState disconnectPlayer(UUID playerId, PlayerRecoveryState recoveryState) {
         PlayerSessionState playerState = requireRegisteredPlayer(playerId);
-        playerState.markDisconnected();
+
+        if (playerState.isDisconnected()) {
+            playerState.refreshRecoveryState(recoveryState);
+            return playerState;
+        }
+
+        playerState.markDisconnected(recoveryState, buildProxyEntityId(playerId));
         return playerState;
     }
 
     public synchronized PlayerSessionState reconnectPlayer(UUID playerId) {
         PlayerSessionState playerState = requireRegisteredPlayer(playerId);
+
+        if (playerState.isConnected()) {
+            return playerState;
+        }
+
         playerState.markReconnected();
         return playerState;
     }
 
     public synchronized PlayerSessionState markPlayerDead(UUID playerId) {
+        return markPlayerDead(playerId, PlayerEliminationCause.ACTIVE_GAMEPLAY);
+    }
+
+    public synchronized PlayerSessionState markPlayerDead(UUID playerId, PlayerEliminationCause eliminationCause) {
         PlayerSessionState playerState = requireRegisteredPlayer(playerId);
-        playerState.markDead();
+        playerState.markDead(eliminationCause);
         return playerState;
+    }
+
+    public synchronized PlayerSessionState markPlayerProxyDead(UUID playerId) {
+        PlayerSessionState playerState = requireRegisteredPlayer(playerId);
+
+        if (playerState.isConnected()) {
+            throw new SessionValidationException(
+                "Cannot mark proxy death for connected player '" + playerState.getPlayerName() + "'."
+            );
+        }
+
+        if (playerState.getProxyEntityId() == null) {
+            throw new SessionValidationException(
+                "Disconnected player '" + playerState.getPlayerName() + "' does not have a tracked proxy."
+            );
+        }
+
+        playerState.markDead(PlayerEliminationCause.PROXY_DEATH);
+        return playerState;
+    }
+
+    public synchronized PlayerSessionState markDisconnectedPlayerTimedOut(UUID playerId) {
+        PlayerSessionState playerState = requireRegisteredPlayer(playerId);
+
+        if (playerState.isConnected()) {
+            throw new SessionValidationException(
+                "Cannot time out connected player '" + playerState.getPlayerName() + "'."
+            );
+        }
+
+        playerState.markDead(PlayerEliminationCause.DISCONNECT_TIMEOUT);
+        return playerState;
+    }
+
+    public synchronized void preparePlayersForRestore() {
+        for (PlayerSessionState playerState : teamSession.getPlayers()) {
+            playerState.prepareForSessionRestore(buildProxyEntityId(playerState.getPlayerId()));
+        }
     }
 
     public synchronized Instant getStartedAt() {
@@ -278,5 +337,9 @@ public final class GameSession {
         return teamSession.getPlayers().stream()
             .map(player -> new MatchParticipantSnapshot(player.getPlayerId(), player.getPlayerName()))
             .toList();
+    }
+
+    private String buildProxyEntityId(UUID playerId) {
+        return "proxy:" + sessionId + ":" + playerId;
     }
 }

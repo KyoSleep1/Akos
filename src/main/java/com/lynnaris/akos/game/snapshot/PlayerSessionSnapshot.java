@@ -1,7 +1,9 @@
 package com.lynnaris.akos.game.snapshot;
 
 import com.lynnaris.akos.game.exception.SessionValidationException;
+import com.lynnaris.akos.game.player.PlayerEliminationCause;
 import com.lynnaris.akos.game.player.PlayerLifeState;
+import com.lynnaris.akos.game.player.PlayerRecoveryState;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,13 +17,16 @@ public record PlayerSessionSnapshot(
     boolean connected,
     boolean reconnectEligible,
     PlayerLifeState lifeState,
+    PlayerEliminationCause eliminationCause,
     String proxyEntityId,
+    PlayerRecoveryState recoveryState,
     Map<String, Object> restoredState
 ) {
 
   public PlayerSessionSnapshot {
     Objects.requireNonNull(playerId, "playerId");
     Objects.requireNonNull(lifeState, "lifeState");
+    eliminationCause = eliminationCause == null ? PlayerEliminationCause.NONE : eliminationCause;
     restoredState = copyRestoredState(restoredState);
 
     if (playerName == null || playerName.isBlank()) {

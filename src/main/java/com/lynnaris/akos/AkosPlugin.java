@@ -6,6 +6,7 @@ import com.hypixel.hytale.logger.HytaleLogger;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.registry.MinigameRegistry;
 import com.lynnaris.akos.game.storage.StorageManager;
+import com.lynnaris.akos.listener.PlayerSessionListener;
 
 import javax.annotation.Nonnull;
 import java.util.logging.Level;
@@ -27,6 +28,7 @@ public class AkosPlugin extends JavaPlugin {
         LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Storage provider: " + StorageManager.describeProvider());
         MinigameRegistry.init();
         GameManager.init();
+        PlayerSessionListener.register(this);
         LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Setup complete!");
     }
 
