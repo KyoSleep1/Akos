@@ -315,6 +315,11 @@ public final class GameSession {
         worldRestoreTargets.remove(targetId);
     }
 
+    public synchronized void clearWorldState() {
+        trackedEntities.clear();
+        worldRestoreTargets.clear();
+    }
+
     public synchronized void putMinigameState(String key, JsonElement value) {
         validateStateId("Minigame state key", key);
         minigameState.put(key, StorageJsonUtil.deepCopy(value));

@@ -372,11 +372,11 @@ These should stay thin at first and consume the framework, not define it.
 
 ### Phase 7: Commands and Debugging
 
-- [ ] Add `/game start <id>`.
-- [ ] Add `/game stop`.
-- [ ] Add `/game status`.
-- [ ] Add `/game reload`.
-- [ ] Add AKOS debug/reset/recovery commands.
+- [x] Add `/game start <id>`.
+- [x] Add `/game stop`.
+- [x] Add `/game status`.
+- [x] Add `/game reload`.
+- [x] Add AKOS debug/reset/recovery commands.
 
 ### Phase 8: Framework Hardening
 

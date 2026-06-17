@@ -10,6 +10,7 @@ import com.lynnaris.akos.game.storage.StorageException;
 import com.lynnaris.akos.game.storage.StorageManager;
 import com.lynnaris.akos.game.storage.StorageProvider;
 import com.lynnaris.akos.game.team.TeamSession;
+import com.lynnaris.akos.game.world.WorldRestoreTarget;
 import com.lynnaris.akos.minigame.AbstractMinigame;
 import com.lynnaris.akos.minigame.MinigameDefinition;
 import java.util.Collection;
@@ -382,6 +383,73 @@ public final class GameManager {
       }
 
       return Optional.of(reconnectPlayer(playerId));
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static GameSession reload() {
+    STATE_LOCK.lock();
+
+    try {
+      if (currentSession != null && currentState.isInProgress()) {
+        saveCurrentSession();
+      }
+
+      StorageManager.init();
+      storageProvider = StorageManager.getProvider();
+
+      if (currentSession == null || currentState.canStartNewSession()) {
+        return restorePersistedSession().orElse(null);
+      }
+
+      return currentSession;
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static void saveNow() {
+    STATE_LOCK.lock();
+
+    try {
+      requireActiveSession();
+      saveCurrentSession();
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static void debugResetSession() {
+    STATE_LOCK.lock();
+
+    try {
+      resetActiveState();
+      clearPersistedSession();
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static void debugResetWorldState() {
+    STATE_LOCK.lock();
+
+    try {
+      GameSession session = requireActiveSession();
+      session.clearWorldState();
+      saveCurrentSession();
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static void registerSaveTarget(WorldRestoreTarget target) {
+    STATE_LOCK.lock();
+
+    try {
+      GameSession session = requireActiveSession();
+      session.registerWorldRestoreTarget(target);
+      saveCurrentSession();
     } finally {
       STATE_LOCK.unlock();
     }
