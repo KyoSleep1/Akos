@@ -2,13 +2,17 @@ package com.lynnaris.akos.game.storage;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.TypeAdapter;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
 import java.io.IOException;
+import java.lang.reflect.Type;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class StorageJsonUtil {
@@ -29,6 +33,28 @@ public final class StorageJsonUtil {
         }
 
         return gson;
+    }
+
+    public static JsonElement toJsonElement(Object value) {
+        return deepCopy(getOrCreateGson().toJsonTree(value));
+    }
+
+    public static <T> T fromJsonElement(JsonElement value, Class<T> valueType) {
+        Objects.requireNonNull(valueType, "valueType");
+        return getOrCreateGson().fromJson(value, valueType);
+    }
+
+    public static <T> T fromJsonElement(JsonElement value, Type valueType) {
+        Objects.requireNonNull(valueType, "valueType");
+        return getOrCreateGson().fromJson(value, valueType);
+    }
+
+    public static JsonElement deepCopy(JsonElement value) {
+        if (value == null || value.isJsonNull()) {
+            return JsonNull.INSTANCE;
+        }
+
+        return value.deepCopy();
     }
 
     private static final class InstantAdapter extends TypeAdapter<Instant> {

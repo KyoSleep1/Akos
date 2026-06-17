@@ -1,5 +1,6 @@
 package com.lynnaris.akos.game;
 
+import com.google.gson.JsonElement;
 import com.lynnaris.akos.game.exception.GameLifecycleException;
 import com.lynnaris.akos.game.exception.SessionValidationException;
 import com.lynnaris.akos.game.history.MatchHistoryEntry;
@@ -11,13 +12,21 @@ import com.lynnaris.akos.game.player.PlayerSessionState;
 import com.lynnaris.akos.game.ranking.RankingEntry;
 import com.lynnaris.akos.game.snapshot.GameSessionSnapshot;
 import com.lynnaris.akos.game.team.TeamSession;
+import com.lynnaris.akos.game.snapshot.TrackedEntitySnapshot;
+import com.lynnaris.akos.game.snapshot.WorldRestoreTargetSnapshot;
+import com.lynnaris.akos.game.storage.StorageJsonUtil;
 import com.lynnaris.akos.game.timing.ActiveTimeTracker;
 import com.lynnaris.akos.game.timing.SessionTimingSnapshot;
 import com.lynnaris.akos.game.timing.TeamTimingSnapshot;
+import com.lynnaris.akos.game.world.TrackedEntityState;
+import com.lynnaris.akos.game.world.WorldRestoreTarget;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +38,9 @@ public final class GameSession {
     private final TeamSession teamSession;
     private final Instant createdAt;
     private final ActiveTimeTracker activeTimeTracker;
+    private final Map<String, TrackedEntityState> trackedEntities = new LinkedHashMap<>();
+    private final Map<String, WorldRestoreTarget> worldRestoreTargets = new LinkedHashMap<>();
+    private final Map<String, JsonElement> minigameState = new LinkedHashMap<>();
     private Instant startedAt;
     private Instant restoredAt;
     private Instant finishedAt;
@@ -42,6 +54,9 @@ public final class GameSession {
             Instant.now(),
             lifecycleState,
             new SessionTimingSnapshot(Duration.ZERO, 0L, null),
+            List.of(),
+            List.of(),
+            Map.of(),
             null,
             null,
             null
@@ -55,6 +70,9 @@ public final class GameSession {
         Instant createdAt,
         GameLifecycleState lifecycleState,
         SessionTimingSnapshot timingSnapshot,
+        Collection<TrackedEntitySnapshot> trackedEntities,
+        Collection<WorldRestoreTargetSnapshot> worldRestoreTargets,
+        Map<String, JsonElement> minigameState,
         Instant startedAt,
         Instant restoredAt,
         Instant finishedAt
@@ -67,6 +85,9 @@ public final class GameSession {
         this.startedAt = startedAt;
         this.restoredAt = restoredAt;
         this.finishedAt = finishedAt;
+        restoreTrackedEntities(trackedEntities);
+        restoreWorldRestoreTargets(worldRestoreTargets);
+        this.minigameState.putAll(copyMinigameState(minigameState));
 
         if (minigameId == null || minigameId.isBlank()) {
             throw new SessionValidationException("Minigame id cannot be blank.");
@@ -88,6 +109,9 @@ public final class GameSession {
             snapshot.createdAt(),
             snapshot.lifecycleState(),
             snapshot.timingSnapshot(),
+            snapshot.trackedEntities(),
+            snapshot.worldRestoreTargets(),
+            snapshot.minigameState(),
             snapshot.startedAt(),
             snapshot.restoredAt(),
             snapshot.finishedAt()
@@ -253,6 +277,79 @@ public final class GameSession {
         return activeTimeTracker.snapshot();
     }
 
+    public synchronized void registerTrackedEntity(TrackedEntityState trackedEntityState) {
+        Objects.requireNonNull(trackedEntityState, "trackedEntityState");
+        trackedEntities.put(trackedEntityState.getTrackingId(), trackedEntityState);
+    }
+
+    public synchronized Optional<TrackedEntityState> findTrackedEntity(String trackingId) {
+        validateStateId("Tracked entity id", trackingId);
+        return Optional.ofNullable(trackedEntities.get(trackingId));
+    }
+
+    public synchronized Collection<TrackedEntityState> getTrackedEntities() {
+        return Collections.unmodifiableList(List.copyOf(trackedEntities.values()));
+    }
+
+    public synchronized void removeTrackedEntity(String trackingId) {
+        validateStateId("Tracked entity id", trackingId);
+        trackedEntities.remove(trackingId);
+    }
+
+    public synchronized void registerWorldRestoreTarget(WorldRestoreTarget worldRestoreTarget) {
+        Objects.requireNonNull(worldRestoreTarget, "worldRestoreTarget");
+        worldRestoreTargets.put(worldRestoreTarget.getTargetId(), worldRestoreTarget);
+    }
+
+    public synchronized Optional<WorldRestoreTarget> findWorldRestoreTarget(String targetId) {
+        validateStateId("World restore target id", targetId);
+        return Optional.ofNullable(worldRestoreTargets.get(targetId));
+    }
+
+    public synchronized Collection<WorldRestoreTarget> getWorldRestoreTargets() {
+        return Collections.unmodifiableList(List.copyOf(worldRestoreTargets.values()));
+    }
+
+    public synchronized void removeWorldRestoreTarget(String targetId) {
+        validateStateId("World restore target id", targetId);
+        worldRestoreTargets.remove(targetId);
+    }
+
+    public synchronized void putMinigameState(String key, JsonElement value) {
+        validateStateId("Minigame state key", key);
+        minigameState.put(key, StorageJsonUtil.deepCopy(value));
+    }
+
+    public synchronized void putMinigameState(String key, Object value) {
+        putMinigameState(key, StorageJsonUtil.toJsonElement(value));
+    }
+
+    public synchronized Optional<JsonElement> getMinigameState(String key) {
+        validateStateId("Minigame state key", key);
+
+        JsonElement value = minigameState.get(key);
+
+        if (value == null) {
+            return Optional.empty();
+        }
+
+        return Optional.of(StorageJsonUtil.deepCopy(value));
+    }
+
+    public synchronized <T> Optional<T> getMinigameState(String key, Class<T> stateType) {
+        Objects.requireNonNull(stateType, "stateType");
+        return getMinigameState(key).map(value -> StorageJsonUtil.fromJsonElement(value, stateType));
+    }
+
+    public synchronized Map<String, JsonElement> getAllMinigameState() {
+        return Collections.unmodifiableMap(copyMinigameState(minigameState));
+    }
+
+    public synchronized void removeMinigameState(String key) {
+        validateStateId("Minigame state key", key);
+        minigameState.remove(key);
+    }
+
     public synchronized void recordTick() {
         if (!lifecycleState.countsAsActiveGameplay()) {
             throw new GameLifecycleException("Session '" + sessionId + "' cannot tick while " + lifecycleState + ".");
@@ -269,6 +366,13 @@ public final class GameSession {
             createdAt,
             lifecycleState,
             activeTimeTracker.snapshot(),
+            trackedEntities.values().stream()
+                .map(TrackedEntityState::snapshot)
+                .toList(),
+            worldRestoreTargets.values().stream()
+                .map(WorldRestoreTarget::snapshot)
+                .toList(),
+            copyMinigameState(minigameState),
             startedAt,
             restoredAt,
             finishedAt
@@ -337,6 +441,68 @@ public final class GameSession {
         return teamSession.getPlayers().stream()
             .map(player -> new MatchParticipantSnapshot(player.getPlayerId(), player.getPlayerName()))
             .toList();
+    }
+
+    private void restoreTrackedEntities(Collection<TrackedEntitySnapshot> trackedEntities) {
+        if (trackedEntities == null) {
+            return;
+        }
+
+        for (TrackedEntitySnapshot trackedEntitySnapshot : trackedEntities) {
+            TrackedEntityState trackedEntityState = TrackedEntityState.restore(trackedEntitySnapshot);
+            TrackedEntityState previous = this.trackedEntities.putIfAbsent(
+                trackedEntityState.getTrackingId(),
+                trackedEntityState
+            );
+
+            if (previous != null) {
+                throw new SessionValidationException(
+                    "Tracked entity '" + trackedEntityState.getTrackingId() + "' is duplicated in the same session."
+                );
+            }
+        }
+    }
+
+    private void restoreWorldRestoreTargets(Collection<WorldRestoreTargetSnapshot> worldRestoreTargets) {
+        if (worldRestoreTargets == null) {
+            return;
+        }
+
+        for (WorldRestoreTargetSnapshot worldRestoreTargetSnapshot : worldRestoreTargets) {
+            WorldRestoreTarget worldRestoreTarget = WorldRestoreTarget.restore(worldRestoreTargetSnapshot);
+            WorldRestoreTarget previous = this.worldRestoreTargets.putIfAbsent(
+                worldRestoreTarget.getTargetId(),
+                worldRestoreTarget
+            );
+
+            if (previous != null) {
+                throw new SessionValidationException(
+                    "World restore target '" + worldRestoreTarget.getTargetId() + "' is duplicated in the same session."
+                );
+            }
+        }
+    }
+
+    private void validateStateId(String label, String id) {
+        if (id == null || id.isBlank()) {
+            throw new SessionValidationException(label + " cannot be blank.");
+        }
+    }
+
+    private Map<String, JsonElement> copyMinigameState(Map<String, JsonElement> minigameState) {
+        Map<String, JsonElement> copiedState = new LinkedHashMap<>();
+
+        if (minigameState == null) {
+            return copiedState;
+        }
+
+        for (Map.Entry<String, JsonElement> entry : minigameState.entrySet()) {
+            String key = entry.getKey();
+            validateStateId("Minigame state key", key);
+            copiedState.put(key, StorageJsonUtil.deepCopy(entry.getValue()));
+        }
+
+        return copiedState;
     }
 
     private String buildProxyEntityId(UUID playerId) {

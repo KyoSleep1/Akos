@@ -365,10 +365,10 @@ These should stay thin at first and consume the framework, not define it.
 
 ### Phase 6: World and Entity State
 
-- [ ] Define tracked entity serialization.
-- [ ] Define arena/world restoration contracts.
-- [ ] Allow minigames to register stateful objects/entities for saving.
-- [ ] Restore tracked entities and minigame state after restart.
+- [x] Define tracked entity serialization.
+- [x] Define arena/world restoration contracts.
+- [x] Allow minigames to register stateful objects/entities for saving.
+- [x] Restore tracked entities and minigame state after restart.
 
 ### Phase 7: Commands and Debugging
 
