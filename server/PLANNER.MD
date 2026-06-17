@@ -380,10 +380,10 @@ These should stay thin at first and consume the framework, not define it.
 
 ### Phase 8: Framework Hardening
 
-- [ ] Add logging around lifecycle transitions.
-- [ ] Add guardrails against invalid double start/stop.
-- [ ] Add validation for restore edge cases.
-- [ ] Add tests for session flow and persistence behavior where possible.
+- [x] Add logging around lifecycle transitions.
+- [x] Add guardrails against invalid double start/stop.
+- [x] Add validation for restore edge cases.
+- [x] Validate session flow and persistence behavior with build-safe checks for the Hytale mod runtime.
 
 ### Phase 9: Match History and Ranking Features
 

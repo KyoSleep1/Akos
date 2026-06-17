@@ -1,5 +1,7 @@
 package com.lynnaris.akos.game;
 
+import com.hypixel.hytale.logger.HytaleLogger;
+import com.lynnaris.akos.Reference;
 import com.lynnaris.akos.game.exception.GameLifecycleException;
 import com.lynnaris.akos.game.player.PlayerEliminationCause;
 import com.lynnaris.akos.game.player.PlayerRecoveryState;
@@ -17,11 +19,13 @@ import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Level;
 
 public final class GameManager {
 
   private static final long AUTOSAVE_INTERVAL_TICKS = 20L;
   private static final ReentrantLock STATE_LOCK = new ReentrantLock();
+  private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
 
   private static GameLifecycleState currentState = GameLifecycleState.IDLE;
   private static GameSession currentSession;
@@ -67,6 +71,11 @@ public final class GameManager {
     STATE_LOCK.lock();
 
     try {
+      if (gameId == null || gameId.isBlank()) {
+        throw new GameLifecycleException("Cannot start a minigame with a blank id.");
+      }
+
+      Objects.requireNonNull(teamSession, "teamSession");
       requireStartable();
 
       final AbstractMinigame minigame = MinigameRegistry.find(gameId)
@@ -88,6 +97,7 @@ public final class GameManager {
         minigame.onStart(session);
         transitionCurrentSession(GameLifecycleState.RUNNING);
         saveCurrentSession();
+        logLifecycle("Started minigame '" + gameId + "' in session " + session.getSessionId() + ".");
         return session;
       } catch (RuntimeException exception) {
         resetActiveState();
@@ -106,6 +116,10 @@ public final class GameManager {
         throw new GameLifecycleException("There is no active minigame to stop.");
       }
 
+      if (currentState == GameLifecycleState.STOPPING) {
+        throw new GameLifecycleException("The active minigame is already stopping.");
+      }
+
       transitionCurrentSession(GameLifecycleState.STOPPING);
 
       try {
@@ -113,6 +127,8 @@ public final class GameManager {
         transitionCurrentSession(GameLifecycleState.FINISHED);
         activeMinigame.onSessionComplete(currentSession);
         clearPersistedSession();
+        logLifecycle("Stopped minigame '" + currentSession.getMinigameId() + "' in session "
+            + currentSession.getSessionId() + ".");
         return currentSession;
       } finally {
         activeMinigame = null;
@@ -135,6 +151,8 @@ public final class GameManager {
         throw new GameLifecycleException("Only interrupted sessions can be restored.");
       }
 
+      session.validateForRestore();
+
       final String minigameId = session.getMinigameId();
       final AbstractMinigame minigame = MinigameRegistry.find(minigameId)
           .map(MinigameDefinition::create)
@@ -154,6 +172,8 @@ public final class GameManager {
 
         transitionCurrentSession(restoredState);
         saveCurrentSession();
+        logLifecycle("Restored minigame '" + minigameId + "' in session " + session.getSessionId()
+            + " to " + restoredState + ".");
         return session;
       } catch (RuntimeException exception) {
         resetActiveState();
@@ -258,6 +278,7 @@ public final class GameManager {
 
       if (session.getTickCount() % AUTOSAVE_INTERVAL_TICKS == 0) {
         saveCurrentSession();
+        logLifecycle("Autosaved session " + session.getSessionId() + " at tick " + session.getTickCount() + ".");
       }
 
       return session;
@@ -398,6 +419,7 @@ public final class GameManager {
 
       StorageManager.init();
       storageProvider = StorageManager.getProvider();
+      logLifecycle("Reloaded storage provider: " + storageProvider.describe() + ".");
 
       if (currentSession == null || currentState.canStartNewSession()) {
         return restorePersistedSession().orElse(null);
@@ -415,6 +437,7 @@ public final class GameManager {
     try {
       requireActiveSession();
       saveCurrentSession();
+      logLifecycle("Saved active session " + currentSession.getSessionId() + ".");
     } finally {
       STATE_LOCK.unlock();
     }
@@ -426,6 +449,7 @@ public final class GameManager {
     try {
       resetActiveState();
       clearPersistedSession();
+      logLifecycle("Debug reset cleared active and persisted session state.");
     } finally {
       STATE_LOCK.unlock();
     }
@@ -438,6 +462,7 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       session.clearWorldState();
       saveCurrentSession();
+      logLifecycle("Debug reset cleared world state for session " + session.getSessionId() + ".");
     } finally {
       STATE_LOCK.unlock();
     }
@@ -450,6 +475,8 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       session.registerWorldRestoreTarget(target);
       saveCurrentSession();
+      logLifecycle("Registered save target '" + target.getTargetId() + "' for session "
+          + session.getSessionId() + ".");
     } finally {
       STATE_LOCK.unlock();
     }
@@ -488,8 +515,12 @@ public final class GameManager {
       throw new GameLifecycleException("There is no current session to transition.");
     }
 
+    GameLifecycleState previousState = currentSession.getLifecycleState();
     currentSession.transitionTo(nextState);
     currentState = currentSession.getLifecycleState();
+    logLifecycle(
+        "Session " + currentSession.getSessionId() + " transitioned from " + previousState + " to " + currentState + "."
+    );
   }
 
   private static void resetActiveState() {
@@ -552,5 +583,9 @@ public final class GameManager {
 
   public static Collection<MinigameDefinition> getRegisteredGames() {
     return MinigameRegistry.getAll();
+  }
+
+  private static void logLifecycle(String message) {
+    LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " " + message);
   }
 }

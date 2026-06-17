@@ -249,6 +249,20 @@ public final class GameSession {
         }
     }
 
+    public synchronized void validateForRestore() {
+        if (lifecycleState.canStartNewSession() || lifecycleState == GameLifecycleState.RESTORING) {
+            throw new GameLifecycleException("Session '" + sessionId + "' is not an interrupted active session.");
+        }
+
+        if (finishedAt != null) {
+            throw new GameLifecycleException("Session '" + sessionId + "' was already marked as finished.");
+        }
+
+        if (teamSession.getPlayers().isEmpty()) {
+            throw new SessionValidationException("Restored sessions must include at least one registered player.");
+        }
+    }
+
     public synchronized Instant getStartedAt() {
         return startedAt;
     }
