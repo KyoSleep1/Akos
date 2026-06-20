@@ -2,7 +2,7 @@ package com.lynnaris.akos.command.debug;
 
 import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractAsyncCommand;
-import com.lynnaris.akos.command.AkosCommandSupport;
+import com.lynnaris.akos.command.CommandUtil;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.minigame.MinigameDefinition;
 import java.util.concurrent.CompletableFuture;
@@ -19,7 +19,7 @@ final class DebugListGamesCommand extends AbstractAsyncCommand {
         String ids = GameManager.getRegisteredGames().stream()
             .map(MinigameDefinition::id)
             .collect(Collectors.joining(", "));
-        AkosCommandSupport.send(context, ids.isBlank() ? "AKOS: no registered games." : "AKOS games: " + ids + ".");
-        return AkosCommandSupport.complete();
+        CommandUtil.send(context, ids.isBlank() ? "AKOS: no registered games." : "AKOS games: " + ids + ".");
+        return CommandUtil.complete();
     }
 }

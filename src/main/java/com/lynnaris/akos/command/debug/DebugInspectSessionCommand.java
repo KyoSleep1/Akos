@@ -2,7 +2,7 @@ package com.lynnaris.akos.command.debug;
 
 import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractAsyncCommand;
-import com.lynnaris.akos.command.AkosCommandSupport;
+import com.lynnaris.akos.command.CommandUtil;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.GameSession;
 import java.util.concurrent.CompletableFuture;
@@ -15,10 +15,10 @@ final class DebugInspectSessionCommand extends AbstractAsyncCommand {
 
     @Override
     protected CompletableFuture<Void> executeAsync(CommandContext context) {
-        AkosCommandSupport.send(context, GameManager.getCurrentSession()
+        CommandUtil.send(context, GameManager.getCurrentSession()
             .map(this::formatSession)
             .orElse("AKOS: no active session. State: " + GameManager.getCurrentState() + "."));
-        return AkosCommandSupport.complete();
+        return CommandUtil.complete();
     }
 
     private String formatSession(GameSession session) {

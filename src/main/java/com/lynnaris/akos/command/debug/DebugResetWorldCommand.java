@@ -2,7 +2,7 @@ package com.lynnaris.akos.command.debug;
 
 import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractAsyncCommand;
-import com.lynnaris.akos.command.AkosCommandSupport;
+import com.lynnaris.akos.command.CommandUtil;
 import com.lynnaris.akos.game.GameManager;
 import java.util.concurrent.CompletableFuture;
 
@@ -16,11 +16,11 @@ final class DebugResetWorldCommand extends AbstractAsyncCommand {
     protected CompletableFuture<Void> executeAsync(CommandContext context) {
         try {
             GameManager.debugResetWorldState();
-            AkosCommandSupport.send(context, "AKOS: tracked world state reset.");
+            CommandUtil.send(context, "AKOS: tracked world state reset.");
         } catch (RuntimeException exception) {
-            AkosCommandSupport.sendError(context, exception);
+            CommandUtil.sendError(context, exception);
         }
 
-        return AkosCommandSupport.complete();
+        return CommandUtil.complete();
     }
 }

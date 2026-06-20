@@ -18,7 +18,7 @@ public final class PlayerSessionListener {
   private PlayerSessionListener() {
   }
 
-  public static void register(AkosPlugin plugin) {
+  public static void init(AkosPlugin plugin) {
     Objects.requireNonNull(plugin, "plugin");
 
     plugin.getEventRegistry()

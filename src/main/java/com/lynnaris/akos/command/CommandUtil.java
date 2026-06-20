@@ -5,9 +5,9 @@ import com.hypixel.hytale.server.core.command.system.CommandContext;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
-public final class AkosCommandSupport {
+public final class CommandUtil {
 
-    private AkosCommandSupport() {
+    private CommandUtil() {
     }
 
     public static CompletableFuture<Void> complete() {

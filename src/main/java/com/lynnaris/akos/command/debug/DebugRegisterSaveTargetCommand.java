@@ -5,7 +5,7 @@ import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredArg;
 import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractAsyncCommand;
-import com.lynnaris.akos.command.AkosCommandSupport;
+import com.lynnaris.akos.command.CommandUtil;
 import com.lynnaris.akos.command.argument.AkosArgumentTypes;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.world.WorldRestoreTarget;
@@ -45,11 +45,11 @@ final class DebugRegisterSaveTargetCommand extends AbstractAsyncCommand {
                 state
             );
             GameManager.registerSaveTarget(target);
-            AkosCommandSupport.send(context, "AKOS: registered save target " + target.getTargetId() + ".");
+            CommandUtil.send(context, "AKOS: registered save target " + target.getTargetId() + ".");
         } catch (RuntimeException exception) {
-            AkosCommandSupport.sendError(context, exception);
+            CommandUtil.sendError(context, exception);
         }
 
-        return AkosCommandSupport.complete();
+        return CommandUtil.complete();
     }
 }

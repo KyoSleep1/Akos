@@ -4,7 +4,7 @@ import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredArg;
 import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractAsyncCommand;
-import com.lynnaris.akos.command.AkosCommandSupport;
+import com.lynnaris.akos.command.CommandUtil;
 import com.lynnaris.akos.command.argument.AkosArgumentTypes;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.ranking.RankingEntry;
@@ -30,15 +30,15 @@ final class DebugRankingsCommand extends AbstractAsyncCommand {
         try {
             TeamSizeCategory teamSizeCategory = TeamSizeCategory.fromStorageKey(context.get(category));
             Collection<RankingEntry> entries = GameManager.getRanking(context.get(gameId), teamSizeCategory);
-            AkosCommandSupport.send(context, entries.isEmpty()
+            CommandUtil.send(context, entries.isEmpty()
                 ? "AKOS: no rankings for " + context.get(gameId) + " " + teamSizeCategory.getStorageKey() + "."
                 : "AKOS: " + context.get(gameId) + " " + teamSizeCategory.getStorageKey()
                     + " rankings=" + entries.size()
-                    + ", best=" + AkosCommandSupport.formatDuration(entries.iterator().next().activeGameplayTime()) + ".");
+                    + ", best=" + CommandUtil.formatDuration(entries.iterator().next().activeGameplayTime()) + ".");
         } catch (RuntimeException exception) {
-            AkosCommandSupport.sendError(context, exception);
+            CommandUtil.sendError(context, exception);
         }
 
-        return AkosCommandSupport.complete();
+        return CommandUtil.complete();
     }
 }

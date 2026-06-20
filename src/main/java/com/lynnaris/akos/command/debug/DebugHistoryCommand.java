@@ -4,7 +4,7 @@ import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.command.system.arguments.system.RequiredArg;
 import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes;
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractAsyncCommand;
-import com.lynnaris.akos.command.AkosCommandSupport;
+import com.lynnaris.akos.command.CommandUtil;
 import com.lynnaris.akos.command.argument.AkosArgumentTypes;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.history.MatchHistoryEntry;
@@ -24,10 +24,10 @@ final class DebugHistoryCommand extends AbstractAsyncCommand {
     @Override
     protected CompletableFuture<Void> executeAsync(CommandContext context) {
         Collection<MatchHistoryEntry> entries = GameManager.getRunHistory(context.get(gameId));
-        AkosCommandSupport.send(context, entries.isEmpty()
+        CommandUtil.send(context, entries.isEmpty()
             ? "AKOS: no history for " + context.get(gameId) + "."
             : "AKOS: " + context.get(gameId) + " history entries=" + entries.size()
                 + ", latest=" + entries.iterator().next().result() + ".");
-        return AkosCommandSupport.complete();
+        return CommandUtil.complete();
     }
 }
