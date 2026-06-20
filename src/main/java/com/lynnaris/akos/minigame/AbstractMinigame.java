@@ -34,4 +34,14 @@ public abstract class AbstractMinigame {
 
     public void onSessionComplete(GameSession session) {
     }
+
+    public boolean acceptsCompletionTrigger(GameSession session, String triggerId) {
+        return true;
+    }
+
+    public void onCompletionTriggerAccepted(GameSession session, String triggerId) {
+    }
+
+    public void onTimeout(GameSession session) {
+    }
 }

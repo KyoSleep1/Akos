@@ -12,7 +12,8 @@ import com.lynnaris.akos.game.player.PlayerSessionState;
 import com.lynnaris.akos.game.ranking.MinigameRankingSnapshot;
 import com.lynnaris.akos.game.ranking.RankingEntry;
 import com.lynnaris.akos.game.ranking.RankingStore;
-import com.lynnaris.akos.game.registry.MinigameRegistry;
+import com.lynnaris.akos.game.runtime.GameTickService;
+import com.lynnaris.akos.registry.MinigameRegistry;
 import com.lynnaris.akos.game.snapshot.GameSessionSnapshot;
 import com.lynnaris.akos.game.storage.StorageException;
 import com.lynnaris.akos.game.storage.StorageManager;
@@ -25,6 +26,7 @@ import com.lynnaris.akos.minigame.MinigameDefinition;
 import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 
@@ -54,6 +56,7 @@ public final class GameManager {
 
       try {
         restorePersistedSession();
+        GameTickService.init();
       } catch (RuntimeException exception) {
         throw new StorageException("Failed to restore persisted session.", exception);
       }
@@ -224,7 +227,7 @@ public final class GameManager {
     }
   }
 
-  public static PlayerSessionState reconnectPlayer(java.util.UUID playerId) {
+  public static void reconnectPlayer(UUID playerId) {
     STATE_LOCK.lock();
 
     try {
@@ -232,18 +235,17 @@ public final class GameManager {
       PlayerSessionState playerState = session.reconnectPlayer(playerId);
       activeMinigame.onPlayerReconnect(session, playerState);
       saveCurrentSession();
-      return playerState;
     } finally {
       STATE_LOCK.unlock();
     }
   }
 
-  public static PlayerSessionState markPlayerDead(java.util.UUID playerId) {
-    return markPlayerDead(playerId, PlayerEliminationCause.ACTIVE_GAMEPLAY);
+  public static void markPlayerDead(UUID playerId) {
+    markPlayerDead(playerId, PlayerEliminationCause.ACTIVE_GAMEPLAY);
   }
 
-  public static PlayerSessionState markPlayerDead(
-      java.util.UUID playerId,
+  public static void markPlayerDead(
+      UUID playerId,
       PlayerEliminationCause eliminationCause
   ) {
     STATE_LOCK.lock();
@@ -252,8 +254,7 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       PlayerSessionState playerState = session.markPlayerDead(playerId, eliminationCause);
       activeMinigame.onPlayerDeath(session, playerState);
-      saveCurrentSession();
-      return playerState;
+      saveCurrentSessionIfStillActive(session);
     } finally {
       STATE_LOCK.unlock();
     }
@@ -266,7 +267,7 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       PlayerSessionState playerState = session.markPlayerProxyDead(playerId);
       activeMinigame.onPlayerDeath(session, playerState);
-      saveCurrentSession();
+      saveCurrentSessionIfStillActive(session);
       return playerState;
     } finally {
       STATE_LOCK.unlock();
@@ -280,19 +281,24 @@ public final class GameManager {
       GameSession session = requireActiveSession();
       PlayerSessionState playerState = session.markDisconnectedPlayerTimedOut(playerId);
       activeMinigame.onPlayerDeath(session, playerState);
-      saveCurrentSession();
+      saveCurrentSessionIfStillActive(session);
       return playerState;
     } finally {
       STATE_LOCK.unlock();
     }
   }
 
-  public static GameSession tick() {
+  public static void tick() {
     STATE_LOCK.lock();
 
     try {
       GameSession session = requireRunningSession();
       activeMinigame.onTick(session);
+
+      if (currentSession != session || !currentState.countsAsActiveGameplay()) {
+        return;
+      }
+
       session.recordTick();
 
       if (session.getTickCount() % AUTOSAVE_INTERVAL_TICKS == 0) {
@@ -300,7 +306,60 @@ public final class GameManager {
         logLifecycle("Autosaved session " + session.getSessionId() + " at tick " + session.getTickCount() + ".");
       }
 
-      return session;
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static GameSession completeActiveMinigame(String triggerId) {
+    STATE_LOCK.lock();
+
+    try {
+      if (triggerId == null || triggerId.isBlank()) {
+        throw new GameLifecycleException("Completion trigger id cannot be blank.");
+      }
+
+      GameSession session = requireRunningSession();
+
+      if (!activeMinigame.acceptsCompletionTrigger(session, triggerId)) {
+        throw new GameLifecycleException(
+            "Completion trigger '" + triggerId + "' is not accepted by minigame '" + session.getMinigameId() + "'."
+        );
+      }
+
+      activeMinigame.onCompletionTriggerAccepted(session, triggerId);
+      saveCurrentSession();
+      return complete(MatchResult.COMPLETED);
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static GameSession failActiveMinigame(String reason) {
+    STATE_LOCK.lock();
+
+    try {
+      requireActiveSession();
+      logLifecycle("Failing active minigame. Reason: " + (reason == null || reason.isBlank() ? "unspecified" : reason));
+      return complete(MatchResult.FAILED);
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static GameSession timeoutActiveMinigame() {
+    STATE_LOCK.lock();
+
+    try {
+      GameSession session = requireRunningSession();
+      activeMinigame.onTimeout(session);
+
+      if (currentSession != session || currentState.canStartNewSession()) {
+        return session;
+      }
+
+      saveCurrentSession();
+      return complete(MatchResult.FAILED);
     } finally {
       STATE_LOCK.unlock();
     }
@@ -336,12 +395,7 @@ public final class GameManager {
 
     try {
       Optional<GameSessionSnapshot> snapshot = storageProvider.loadActiveSession();
-
-      if (snapshot.isEmpty()) {
-        return Optional.empty();
-      }
-
-      return Optional.of(restoreSavedSession(snapshot.get()));
+      return snapshot.map(GameManager::restoreSavedSession);
     } finally {
       STATE_LOCK.unlock();
     }
@@ -371,8 +425,8 @@ public final class GameManager {
     }
   }
 
-  public static Optional<PlayerSessionState> handlePlayerDisconnect(
-      java.util.UUID playerId,
+  public static void handlePlayerDisconnect(
+      UUID playerId,
       PlayerRecoveryState recoveryState
   ) {
     STATE_LOCK.lock();
@@ -380,52 +434,52 @@ public final class GameManager {
     try {
       Objects.requireNonNull(playerId, "playerId");
 
-      if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
-        return Optional.empty();
-      }
-
-      Optional<PlayerSessionState> playerState = currentSession.findPlayer(playerId);
+      Optional<PlayerSessionState> playerState = findRegisteredPlayerForConnectionEvent(playerId);
 
       if (playerState.isEmpty()) {
-        return Optional.empty();
+        return;
       }
 
       if (playerState.get().isDisconnected()) {
         playerState.get().refreshRecoveryState(recoveryState);
         saveCurrentSession();
-        return playerState;
+        return;
       }
 
-      return Optional.of(disconnectPlayer(playerId, recoveryState));
+      disconnectPlayer(playerId, recoveryState);
     } finally {
       STATE_LOCK.unlock();
     }
   }
 
-  public static Optional<PlayerSessionState> handlePlayerConnect(java.util.UUID playerId) {
+  public static void handlePlayerConnect(UUID playerId) {
     STATE_LOCK.lock();
 
     try {
       Objects.requireNonNull(playerId, "playerId");
 
-      if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
-        return Optional.empty();
-      }
-
-      Optional<PlayerSessionState> playerState = currentSession.findPlayer(playerId);
+      Optional<PlayerSessionState> playerState = findRegisteredPlayerForConnectionEvent(playerId);
 
       if (playerState.isEmpty()) {
-        return Optional.empty();
+        return;
       }
 
       if (playerState.get().isConnected()) {
-        return playerState;
+        return;
       }
 
-      return Optional.of(reconnectPlayer(playerId));
+      reconnectPlayer(playerId);
     } finally {
       STATE_LOCK.unlock();
     }
+  }
+
+  private static Optional<PlayerSessionState> findRegisteredPlayerForConnectionEvent(UUID playerId) {
+    if (activeMinigame == null || currentSession == null || currentState.canStartNewSession()) {
+      return Optional.empty();
+    }
+
+    return currentSession.findPlayer(playerId);
   }
 
   public static GameSession reload() {
@@ -483,6 +537,19 @@ public final class GameManager {
       session.clearWorldState();
       saveCurrentSession();
       logLifecycle("Debug reset cleared world state for session " + session.getSessionId() + ".");
+    } finally {
+      STATE_LOCK.unlock();
+    }
+  }
+
+  public static GameSession debugSetState(GameLifecycleState nextState) {
+    STATE_LOCK.lock();
+
+    try {
+      Objects.requireNonNull(nextState, "nextState");
+      transitionCurrentSession(nextState);
+      saveCurrentSession();
+      return currentSession;
     } finally {
       STATE_LOCK.unlock();
     }
@@ -595,6 +662,12 @@ public final class GameManager {
     }
 
     storageProvider.saveActiveSession(currentSession.snapshot());
+  }
+
+  private static void saveCurrentSessionIfStillActive(GameSession session) {
+    if (currentSession == session && !currentState.canStartNewSession()) {
+      saveCurrentSession();
+    }
   }
 
   private static void clearPersistedSession() {

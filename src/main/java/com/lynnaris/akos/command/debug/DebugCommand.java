@@ -2,9 +2,9 @@ package com.lynnaris.akos.command.debug;
 
 import com.hypixel.hytale.server.core.command.system.basecommands.AbstractCommandCollection;
 
-final class AkosDebugCommand extends AbstractCommandCollection {
+final class DebugCommand extends AbstractCommandCollection {
 
-    AkosDebugCommand() {
+    DebugCommand() {
         super("debug", "AKOS debug commands");
         addSubCommand(new DebugResetSessionCommand());
         addSubCommand(new DebugResetWorldCommand());
@@ -15,5 +15,9 @@ final class AkosDebugCommand extends AbstractCommandCollection {
         addSubCommand(new DebugRegisterSaveTargetCommand());
         addSubCommand(new DebugHistoryCommand());
         addSubCommand(new DebugRankingsCommand());
+        addSubCommand(new DebugCompleteCommand());
+        addSubCommand(new DebugFailCommand());
+        addSubCommand(new DebugTimeoutCommand());
+        addSubCommand(new DebugSetStateCommand());
     }
 }
