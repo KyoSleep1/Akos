@@ -37,7 +37,7 @@ public final class VisceralKeyArena {
             new Vector3i(127, 55, 29),
             new Vector3i(135, 55, 32),
             new Vector3i(138, 58, 17),
-            new Vector3i(151, 57, 17),
+            new Vector3i(151, 58, 17),
             new Vector3i(150, 55, 24),
             new Vector3i(149, 55, 30),
             new Vector3i(143, 55, 55),

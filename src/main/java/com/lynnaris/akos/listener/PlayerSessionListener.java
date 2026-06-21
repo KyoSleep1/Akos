@@ -5,15 +5,19 @@ import com.hypixel.hytale.math.vector.Transform;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.event.events.player.PlayerConnectEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerDisconnectEvent;
+import com.hypixel.hytale.server.core.event.events.player.PlayerReadyEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerSetupConnectEvent;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.lynnaris.akos.AkosPlugin;
 import com.lynnaris.akos.game.GameManager;
+import com.lynnaris.akos.game.util.player.GamePlayerUtil;
 import com.lynnaris.akos.game.player.PlayerRecoveryState;
 import java.time.Instant;
 import java.util.Objects;
 
 public final class PlayerSessionListener {
+
+  private static final String PLAYER_MODEL_ASSET_ID = "Robot";
 
   private PlayerSessionListener() {
   }
@@ -25,6 +29,8 @@ public final class PlayerSessionListener {
         .register(PlayerSetupConnectEvent.class, PlayerSessionListener::onPlayerSetupConnect);
     plugin.getEventRegistry()
         .register(PlayerConnectEvent.class, PlayerSessionListener::onPlayerConnect);
+    plugin.getEventRegistry()
+        .registerGlobal(PlayerReadyEvent.class, PlayerSessionListener::onPlayerReady);
     plugin.getEventRegistry()
         .register(PlayerDisconnectEvent.class, PlayerSessionListener::onPlayerDisconnect);
   }
@@ -38,6 +44,18 @@ public final class PlayerSessionListener {
 
   private static void onPlayerConnect(PlayerConnectEvent event) {
     GameManager.handlePlayerConnect(event.getPlayerRef().getUuid());
+  }
+
+  private static void onPlayerReady(PlayerReadyEvent event) {
+    if (event.getPlayerRef() == null || !event.getPlayerRef().isValid()) {
+      return;
+    }
+
+    GamePlayerUtil.setPlayerModel(
+        event.getPlayerRef().getStore(),
+        event.getPlayerRef(),
+        PLAYER_MODEL_ASSET_ID
+    );
   }
 
   private static void onPlayerDisconnect(PlayerDisconnectEvent event) {

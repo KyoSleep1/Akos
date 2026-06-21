@@ -303,7 +303,6 @@ public final class GameManager {
 
       if (session.getTickCount() % AUTOSAVE_INTERVAL_TICKS == 0) {
         saveCurrentSession();
-        logLifecycle("Autosaved session " + session.getSessionId() + " at tick " + session.getTickCount() + ".");
       }
 
     } finally {

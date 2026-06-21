@@ -11,6 +11,7 @@ import com.hypixel.hytale.protocol.GameMode;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.lynnaris.akos.game.GameManager;
 import org.checkerframework.checker.nullness.compatqual.NonNullDecl;
 
 public abstract class AbstractAdventurePlayerGuardSystem<TEvent extends CancellableEcsEvent>
@@ -34,7 +35,9 @@ public abstract class AbstractAdventurePlayerGuardSystem<TEvent extends Cancella
 
         if (player == null
             || player.getGameMode() != GameMode.Adventure
-            || playerRef == null) {
+            || playerRef == null
+            || GameManager.getCurrentSession().isEmpty()
+            || GameManager.getCurrentSession().get().findPlayer(playerRef.getUuid()).isEmpty()) {
             return;
         }
 

@@ -18,6 +18,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.inventory.PlayerInventorySection;
 import com.lynnaris.akos.game.GameSession;
 import com.lynnaris.akos.game.player.PlayerSessionState;
@@ -66,7 +67,7 @@ public final class VisceralKeySystem {
     }
 
     private static void validateDoorBlock(String openState) {
-        GameBlockUtil.requireBlockState(VisceralKeyAssets.DOOR_BLOCK_ID, openState);
+        GameBlockUtil.requireBlockStateVariant(VisceralKeyAssets.DOOR_BLOCK_ID, openState);
     }
 
     public static void startSession(GameSession session, VisceralKeyState state, VisceralKeyConfig config) {
@@ -98,7 +99,6 @@ public final class VisceralKeySystem {
 
     public static void stopSession(GameSession session, VisceralKeyState state, VisceralKeyConfig config) {
         findStateWorld(state).ifPresent(world -> {
-            clearCorpseBlocks(world, state);
             closeDoor(world, config.arenaConfig());
         });
 
@@ -117,12 +117,14 @@ public final class VisceralKeySystem {
             return;
         }
 
-        GamePlayerUtil.forPlayer(playerRef, (resolvedRef, store, playerRefComponent) -> GameTeleportUtil.teleportToWarp(
-            resolvedRef,
-            store,
-            playerRefComponent,
-            spawnWarp
-        ));
+        GamePlayerUtil.forPlayer(playerRef, (resolvedRef, store, playerRefComponent) -> {
+            GameTeleportUtil.teleportToWarp(
+                resolvedRef,
+                store,
+                playerRefComponent,
+                spawnWarp
+            );
+        });
     }
 
     public static boolean giveLoot(
@@ -162,12 +164,53 @@ public final class VisceralKeySystem {
     }
 
     public static void openCorpse(World world, BodyState bodyState) {
-        GameBlockUtil.setBlock(
+        VisceralKeyBlockUtil.placeOpenCorpsePoseStateVariant(
             world,
             bodyState.getBlockPosition(),
-            GameBlockUtil.requireBlock(VisceralKeyAssets.CORPSE_OPEN_BLOCK_ID),
-            "Corpse"
+            bodyState.getPoseNumber()
         );
+    }
+
+    public static void handleBodyInteraction(
+        GameSession session,
+        VisceralKeyState state,
+        BodyState bodyState,
+        PlayerRef playerRef,
+        Store<EntityStore> store,
+        boolean requiresKnife
+    ) {
+        ItemStack heldItem = GameInventoryUtil.getHeldItem(store, playerRef.getReference());
+
+        if (requiresKnife && isNotItem(heldItem, VisceralKeyAssets.KNIFE_ITEM_ID)) {
+            playerRef.sendMessage(Message.raw("You need a Knife to cut this body open."));
+            return;
+        }
+
+        if (bodyState.isOpened()) {
+            playerRef.sendMessage(Message.raw("This body has already been searched."));
+            return;
+        }
+
+        state.markBodyOpened(bodyState.getBodyId(), playerRef.getUuid());
+        boolean granted = giveLoot(
+            playerRef,
+            store,
+            playerRef.getReference(),
+            bodyState.getLootItemId()
+        );
+
+        state.save(session);
+        GameManager.saveNow();
+
+        World world = store.getExternalData().getWorld();
+        openCorpse(world, bodyState);
+
+        if (granted) {
+            playerRef.sendMessage(Message.raw("Found " + bodyState.getLootItemId() + "."));
+            return;
+        }
+
+        playerRef.sendMessage(Message.raw("Body opened, but loot could not be added to inventory. Reinstall the map."));
     }
 
     public static void openDoor(GameSession session, VisceralKeyState state, VisceralKeyArenaConfig arenaConfig) {
@@ -252,32 +295,24 @@ public final class VisceralKeySystem {
     }
 
     private static void placeCorpseBlock(World world, BodyState bodyState) {
-        if (bodyState.isOpened()) {
-            GameBlockUtil.setBlock(
-                world,
-                bodyState.getBlockPosition(),
-                GameBlockUtil.requireBlock(VisceralKeyAssets.CORPSE_OPEN_BLOCK_ID),
-                "Corpse"
-            );
-            return;
-        }
-
-        VisceralKeyBlockUtil.placeClosedCorpse(world, bodyState.getBlockPosition(), bodyState.getPoseNumber());
+        VisceralKeyBlockUtil.placeCorpsePoseStateVariant(world, bodyState.getBlockPosition(), bodyState.getPoseNumber());
     }
 
     private static void clearCorpseBlocks(World world, VisceralKeyState state) {
         world.execute(() -> {
             for (BodyState bodyState : state.getBodies()) {
-                GameBlockUtil.setBlock(world, bodyState.getBlockPosition(), BlockType.EMPTY, "Corpse");
+                GameBlockUtil.setPlacedBlockType(world, bodyState.getBlockPosition(), BlockType.EMPTY, "Corpse");
             }
         });
     }
 
     private static void openDoor(World world, VisceralKeyArenaConfig arenaConfig) {
-        world.execute(() -> setDoorBlock(
+        world.execute(() -> GameBlockUtil.setPlacedBlockState(
             world,
             arenaConfig.doorPosition(),
-            GameBlockUtil.requireBlockState(VisceralKeyAssets.DOOR_BLOCK_ID, arenaConfig.doorOpenState())
+            VisceralKeyAssets.DOOR_BLOCK_ID,
+            arenaConfig.doorOpenState(),
+            "Door"
         ));
     }
 
@@ -285,12 +320,12 @@ public final class VisceralKeySystem {
         world.execute(() -> setDoorBlock(
             world,
             arenaConfig.doorPosition(),
-            GameBlockUtil.requireBlock(VisceralKeyAssets.DOOR_BLOCK_ID)
+            GameBlockUtil.requirePlaceableBlockType(VisceralKeyAssets.DOOR_BLOCK_ID)
         ));
     }
 
     private static void setDoorBlock(World world, Vector3ic position, BlockType blockType) {
-        GameBlockUtil.setBlock(world, position, blockType, "Door");
+        GameBlockUtil.setPlacedBlockType(world, position, blockType, "Door");
     }
 
     private static java.util.Optional<World> findStateWorld(VisceralKeyState state) {

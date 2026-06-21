@@ -31,7 +31,6 @@ public class AkosPlugin extends JavaPlugin {
         LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Storage provider: " + StorageManager.describeProvider());
         MinigameRegistry.init();
         GameSystemRegistry.init(this);
-        GameManager.init();
         CommandRegistry.init(this);
         PlayerSessionListener.init(this);
         LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Setup complete!");
@@ -39,6 +38,7 @@ public class AkosPlugin extends JavaPlugin {
 
     @Override
     protected void start() {
+        GameManager.init();
         LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Started!");
     }
 

@@ -13,32 +13,56 @@ public final class VisceralKeyBlockUtil {
     }
 
     public static void validateCorpseBlocks() {
-        GameBlockUtil.requireBlock(VisceralKeyAssets.CORPSE_BLOCK_ID);
-        GameBlockUtil.requireBlock(VisceralKeyAssets.CORPSE_OPEN_BLOCK_ID);
+        GameBlockUtil.requirePlaceableBlockType(VisceralKeyAssets.CORPSE_BLOCK_ID);
+        GameBlockUtil.requirePlaceableBlockType(VisceralKeyAssets.CORPSE_OPEN_BLOCK_ID);
 
         for (int poseNumber = 1; poseNumber <= 4; poseNumber++) {
-            requireCorpseAnimationBlock(poseNumber);
+            requireCorpsePoseStateVariant(VisceralKeyAssets.CORPSE_BLOCK_ID, poseNumber);
+            requireCorpsePoseStateVariant(VisceralKeyAssets.CORPSE_OPEN_BLOCK_ID, poseNumber);
         }
     }
 
-    public static void placeClosedCorpse(World world, Vector3ic position, int poseNumber) {
-        BlockType corpseBlock = requireCorpseAnimationBlock(poseNumber);
-        GameBlockUtil.setBlock(world, position, corpseBlock, "Corpse animation " + VisceralKeyAssets.corpseAnimationId(poseNumber));
+    public static void placeCorpsePoseStateVariant(World world, Vector3ic position, int poseNumber) {
+        placeCorpsePoseStateVariant(world, position, VisceralKeyAssets.CORPSE_BLOCK_ID, poseNumber, "Corpse");
     }
 
-    private static BlockType requireCorpseAnimationBlock(int poseNumber) {
-        String animationId = VisceralKeyAssets.corpseAnimationId(poseNumber);
-        BlockType animationBlock = GameBlockUtil.requireBlockState(
-            VisceralKeyAssets.CORPSE_BLOCK_ID,
-            animationId
+    public static void placeOpenCorpsePoseStateVariant(World world, Vector3ic position, int poseNumber) {
+        placeCorpsePoseStateVariant(world, position, VisceralKeyAssets.CORPSE_OPEN_BLOCK_ID, poseNumber, "Open corpse");
+    }
+
+    private static void placeCorpsePoseStateVariant(
+        World world,
+        Vector3ic position,
+        String blockItemId,
+        int poseNumber,
+        String label
+    ) {
+        String stateId = VisceralKeyAssets.corpseAnimationId(poseNumber);
+        requireCorpsePoseStateVariant(blockItemId, poseNumber);
+        GameBlockUtil.setPlacedBlockState(
+            world,
+            position,
+            blockItemId,
+            stateId,
+            label + " animation " + stateId
+        );
+    }
+
+    private static BlockType requireCorpsePoseStateVariant(String blockItemId, int poseNumber) {
+        String stateId = VisceralKeyAssets.corpseAnimationId(poseNumber);
+        BlockType stateVariant = GameBlockUtil.requireBlockStateVariant(
+            blockItemId,
+            stateId
         );
 
-        if (!animationId.equals(animationBlock.getCustomModelAnimation())) {
+        String customModelAnimation = stateVariant.getCustomModelAnimation();
+
+        if (customModelAnimation == null || customModelAnimation.isBlank()) {
             throw new SessionValidationException(
-                "Corpse animation block for '" + animationId + "' must set customModelAnimation '" + animationId + "'."
+                "Corpse block '" + blockItemId + "' state '" + stateId + "' must set a customModelAnimation."
             );
         }
 
-        return animationBlock;
+        return stateVariant;
     }
 }
