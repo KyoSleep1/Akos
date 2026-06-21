@@ -1,12 +1,15 @@
 package com.lynnaris.akos.game.util;
 
 import com.hypixel.hytale.protocol.GameMode;
+import com.hypixel.hytale.server.core.entity.Entity;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.lynnaris.akos.game.player.PlayerSessionState;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public final class GameUtil {
 
@@ -14,26 +17,23 @@ public final class GameUtil {
     }
 
     public static List<PlayerSessionState> collectAdventurePlayers() {
-        List<PlayerSessionState> players = new ArrayList<>();
+        Map<UUID, PlayerSessionState> players = new LinkedHashMap<>();
 
-        for (PlayerRef playerRef : Universe.get().getPlayers()) {
-            Player player = safePlayer(playerRef);
+        for (var world : Universe.get().getWorlds().values()) {
+            for (PlayerRef playerRef : world.getPlayerRefs()) {
+                Entity entity = world.getEntity(playerRef.getUuid());
 
-            if (player == null || player.getGameMode() != GameMode.Adventure) {
-                continue;
+                if (!(entity instanceof Player player) || player.getGameMode() != GameMode.Adventure) {
+                    continue;
+                }
+
+                players.putIfAbsent(
+                    playerRef.getUuid(),
+                    PlayerSessionState.registered(playerRef.getUuid(), playerRef.getUsername())
+                );
             }
-
-            players.add(PlayerSessionState.registered(playerRef.getUuid(), playerRef.getUsername()));
         }
 
-        return players;
-    }
-
-    private static Player safePlayer(PlayerRef playerRef) {
-        try {
-            return playerRef.getComponent(Player.getComponentType());
-        } catch (RuntimeException exception) {
-            return null;
-        }
+        return List.copyOf(players.values());
     }
 }
