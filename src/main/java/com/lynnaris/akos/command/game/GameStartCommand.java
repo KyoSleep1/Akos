@@ -8,7 +8,7 @@ import com.lynnaris.akos.command.CommandUtil;
 import com.lynnaris.akos.command.argument.AkosArgumentTypes;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.GameSession;
-import com.lynnaris.akos.game.runtime.GameUtil;
+import com.lynnaris.akos.game.util.GameUtil;
 import com.lynnaris.akos.game.team.TeamSession;
 import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nonnull;

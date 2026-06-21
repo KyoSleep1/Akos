@@ -1,4 +1,4 @@
-package com.lynnaris.akos.game.runtime;
+package com.lynnaris.akos.game.util;
 
 import com.hypixel.hytale.protocol.GameMode;
 import com.hypixel.hytale.server.core.entity.entities.Player;

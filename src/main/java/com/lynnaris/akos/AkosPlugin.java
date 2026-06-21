@@ -5,6 +5,7 @@ import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
 import com.hypixel.hytale.logger.HytaleLogger;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.registry.CommandRegistry;
+import com.lynnaris.akos.registry.GameSystemRegistry;
 import com.lynnaris.akos.registry.MinigameRegistry;
 import com.lynnaris.akos.game.runtime.GameTickService;
 import com.lynnaris.akos.game.storage.StorageManager;
@@ -29,6 +30,7 @@ public class AkosPlugin extends JavaPlugin {
         StorageManager.init();
         LOGGER.at(Level.INFO).log(Reference.LOG_PREFIX + " Storage provider: " + StorageManager.describeProvider());
         MinigameRegistry.init();
+        GameSystemRegistry.init(this);
         GameManager.init();
         CommandRegistry.init(this);
         PlayerSessionListener.init(this);
