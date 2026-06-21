@@ -6,6 +6,9 @@ import com.lynnaris.akos.game.GameSession;
 import com.lynnaris.akos.game.history.MatchResult;
 import com.lynnaris.akos.game.player.PlayerSessionState;
 import com.lynnaris.akos.minigame.AbstractMinigame;
+import com.lynnaris.akos.minigame.visceral.config.VisceralKeyConfig;
+import com.lynnaris.akos.minigame.visceral.system.VisceralKeySystem;
+import com.lynnaris.akos.minigame.visceral.state.VisceralKeyState;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -17,7 +20,7 @@ public final class VisceralKeyMinigame extends AbstractMinigame {
 
     public static VisceralKeyMinigame build() {
         if (BUILT.compareAndSet(false, true)) {
-            VisceralKeyRuntimeUtil.registerSystems(AkosPlugin.getInstance());
+            VisceralKeyRegistry.registerSystems(AkosPlugin.getInstance());
         }
 
         return new VisceralKeyMinigame();
@@ -25,35 +28,35 @@ public final class VisceralKeyMinigame extends AbstractMinigame {
 
     @Override
     public void onSessionCreate(GameSession session) {
-        VisceralKeyRuntimeUtil.validateStartReadiness(config);
+        VisceralKeySystem.validateStartReadiness(config);
         VisceralKeyState.getOrCreate(session, config).save(session);
     }
 
     @Override
     public void onStart(GameSession session) {
         VisceralKeyState state = VisceralKeyState.load(session);
-        VisceralKeyRuntimeUtil.startSession(session, state, config);
-        VisceralKeyRuntimeUtil.sendToRegisteredPlayers(
+        VisceralKeySystem.startSession(session, state, config);
+        VisceralKeySystem.sendToRegisteredPlayers(
             session,
-            "AKOS: cut open bodies with Knife, collect Brain/Heart/Lungs/Liver, and feed the door."
+            "Cut open bodies with Knife, collect Brain/Heart/Lungs/Stomach, and feed the door."
         );
     }
 
     @Override
     public void onStop(GameSession session) {
         VisceralKeyState state = VisceralKeyState.load(session);
-        VisceralKeyRuntimeUtil.stopSession(session, state, config);
+        VisceralKeySystem.stopSession(session, state, config);
 
         if (!state.isCompletionTriggered()) {
-            VisceralKeyRuntimeUtil.returnPlayersToSpawn(session);
+            VisceralKeySystem.returnPlayersToSpawn(session);
         }
     }
 
     @Override
     public void onRestore(GameSession session) {
         VisceralKeyState state = VisceralKeyState.load(session);
-        VisceralKeyRuntimeUtil.validateStartReadiness(config);
-        VisceralKeyRuntimeUtil.restoreSession(session, state, config);
+        VisceralKeySystem.validateStartReadiness(config);
+        VisceralKeySystem.restoreSession(session, state, config);
     }
 
     @Override
@@ -71,7 +74,7 @@ public final class VisceralKeyMinigame extends AbstractMinigame {
             && config.warningSeconds().contains((int) remainingSeconds)
             && state.markWarningSent((int) remainingSeconds)) {
             state.save(session);
-            VisceralKeyRuntimeUtil.warnRegisteredPlayers(session, (int) remainingSeconds);
+            VisceralKeySystem.warnRegisteredPlayers(session, (int) remainingSeconds);
         }
 
         if (activeTime.compareTo(config.timeLimit()) >= 0) {
@@ -82,7 +85,7 @@ public final class VisceralKeyMinigame extends AbstractMinigame {
 
     @Override
     public void onPlayerReconnect(GameSession session, PlayerSessionState playerState) {
-        VisceralKeyRuntimeUtil.teleportReconnectedPlayer(playerState, config);
+        VisceralKeySystem.teleportReconnectedPlayer(playerState, config);
     }
 
     @Override
@@ -101,7 +104,7 @@ public final class VisceralKeyMinigame extends AbstractMinigame {
     @Override
     public boolean acceptsCompletionTrigger(GameSession session, String triggerId) {
         VisceralKeyState state = VisceralKeyState.load(session);
-        return state.isDoorOpened() && VisceralKeyRuntimeUtil.isAllowedCompletionTrigger(triggerId, config);
+        return state.isDoorOpened() && VisceralKeySystem.isAllowedCompletionTrigger(triggerId, config);
     }
 
     @Override
@@ -109,7 +112,7 @@ public final class VisceralKeyMinigame extends AbstractMinigame {
         VisceralKeyState state = VisceralKeyState.load(session);
         state.markCompletionTriggered(triggerId, session.getAccumulatedActiveTime().toSeconds());
         state.save(session);
-        VisceralKeyRuntimeUtil.sendToRegisteredPlayers(session, "AKOS: Visceral Key complete. Move.");
+        VisceralKeySystem.sendToRegisteredPlayers(session, "Visceral Key complete. Move.");
     }
 
     @Override
@@ -118,12 +121,12 @@ public final class VisceralKeyMinigame extends AbstractMinigame {
 
         if (state.markFailureTriggered()) {
             state.save(session);
-            VisceralKeyRuntimeUtil.sendToRegisteredPlayers(
+            VisceralKeySystem.sendToRegisteredPlayers(
                 session,
-                "AKOS: time ran out. The monster destroys this section."
+                "Time ran out. The monster destroys this section."
             );
         }
 
-        VisceralKeyRuntimeUtil.killAliveRegisteredPlayers(session);
+        VisceralKeySystem.killAliveRegisteredPlayers(session);
     }
 }

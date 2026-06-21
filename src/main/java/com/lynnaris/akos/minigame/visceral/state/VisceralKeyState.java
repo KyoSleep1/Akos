@@ -1,12 +1,16 @@
-package com.lynnaris.akos.minigame.visceral;
+package com.lynnaris.akos.minigame.visceral.state;
 
 import com.lynnaris.akos.game.GameSession;
 import com.lynnaris.akos.game.exception.GameLifecycleException;
 import com.lynnaris.akos.game.exception.SessionValidationException;
 import com.lynnaris.akos.game.player.PlayerSessionState;
+import com.lynnaris.akos.minigame.visceral.config.VisceralKeyArenaConfig;
+import com.lynnaris.akos.minigame.visceral.config.VisceralKeyAssets;
+import com.lynnaris.akos.minigame.visceral.config.VisceralKeyConfig;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,14 +18,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.joml.Vector3i;
 import org.joml.Vector3ic;
 
 public final class VisceralKeyState {
 
     public static final int SCHEMA_VERSION = 1;
+    public static final String KEY = "visceral_key:state";
 
     private int schemaVersion;
-    private String arenaId;
     private UUID worldId;
     private boolean doorOpened;
     private boolean failureTriggered;
@@ -41,7 +46,6 @@ public final class VisceralKeyState {
     public static VisceralKeyState create(GameSession session, VisceralKeyConfig config) {
         VisceralKeyState state = new VisceralKeyState();
         state.schemaVersion = SCHEMA_VERSION;
-        state.arenaId = config.arenaConfig().arenaId();
         state.requiredOrgans = List.copyOf(OrganType.requiredOrgans());
         state.defaultLootItemId = VisceralKeyAssets.FLESH_ITEM_ID;
         state.bodies = VisceralKeyLootTable.createBodies(session.getSessionId(), config.arenaConfig());
@@ -62,7 +66,7 @@ public final class VisceralKeyState {
     }
 
     public static VisceralKeyState load(GameSession session) {
-        VisceralKeyState state = session.getMinigameState(VisceralKeyStateKeys.STATE, VisceralKeyState.class)
+        VisceralKeyState state = session.getMinigameState(KEY, VisceralKeyState.class)
             .orElseThrow(() -> new GameLifecycleException("Missing Visceral Key session state."));
         state.validate();
         return state;
@@ -70,7 +74,7 @@ public final class VisceralKeyState {
 
     public static VisceralKeyState getOrCreate(GameSession session, VisceralKeyConfig config) {
         Optional<VisceralKeyState> persistedState = session.getMinigameState(
-            VisceralKeyStateKeys.STATE,
+            KEY,
             VisceralKeyState.class
         );
 
@@ -87,7 +91,7 @@ public final class VisceralKeyState {
 
     public void save(GameSession session) {
         validate();
-        session.putMinigameState(VisceralKeyStateKeys.STATE, this);
+        session.putMinigameState(KEY, this);
     }
 
     public void validate() {
@@ -97,11 +101,7 @@ public final class VisceralKeyState {
             throw new SessionValidationException("Unsupported Visceral Key state schema: " + schemaVersion + ".");
         }
 
-        if (arenaId == null || arenaId.isBlank()) {
-            throw new SessionValidationException("Visceral Key arena id cannot be blank.");
-        }
-
-        if (!requiredOrgans.containsAll(OrganType.requiredOrgans())) {
+        if (!new HashSet<>(requiredOrgans).containsAll(OrganType.requiredOrgans())) {
             throw new SessionValidationException("Visceral Key state is missing required organs.");
         }
 
@@ -118,10 +118,6 @@ public final class VisceralKeyState {
 
     public int getSchemaVersion() {
         return schemaVersion;
-    }
-
-    public String getArenaId() {
-        return arenaId;
     }
 
     public UUID getWorldId() {
@@ -180,15 +176,15 @@ public final class VisceralKeyState {
     public Optional<BodyState> findBodyAt(Vector3ic targetBlock) {
         ensureCollections();
         return bodies.values().stream()
-            .filter(body -> body.getBlockPosition().matches(targetBlock))
+            .filter(body -> matches(body.getBlockPosition(), targetBlock))
             .findFirst();
     }
 
     public boolean isArenaProtectedBlock(Vector3ic targetBlock, VisceralKeyArenaConfig arenaConfig) {
-        return arenaConfig.doorPosition().matches(targetBlock) || findBodyAt(targetBlock).isPresent();
+        return matches(arenaConfig.doorPosition(), targetBlock) || findBodyAt(targetBlock).isPresent();
     }
 
-    public boolean markBodyOpened(String bodyId, UUID playerId) {
+    public void markBodyOpened(String bodyId, UUID playerId) {
         BodyState bodyState = bodies.get(bodyId);
 
         if (bodyState == null) {
@@ -196,7 +192,7 @@ public final class VisceralKeyState {
         }
 
         if (bodyState.isOpened()) {
-            return false;
+            return;
         }
 
         bodyState.markOpened(playerId);
@@ -205,10 +201,9 @@ public final class VisceralKeyState {
             playerState(playerId).recordAcquired(bodyState.getOrganType(), bodyId);
         }
 
-        return true;
     }
 
-    public boolean markOrganPlaced(OrganType organType, UUID playerId, long activeSecond) {
+    public void markOrganPlaced(OrganType organType, UUID playerId, long activeSecond) {
         ensureCollections();
         DoorOrganState doorOrganState = doorOrgans.get(organType);
 
@@ -217,7 +212,7 @@ public final class VisceralKeyState {
         }
 
         if (doorOrganState.isFilled()) {
-            return false;
+            return;
         }
 
         doorOrganState.fill(playerId, activeSecond);
@@ -227,7 +222,6 @@ public final class VisceralKeyState {
             doorOpened = true;
         }
 
-        return true;
     }
 
     public boolean allOrgansPlaced() {
@@ -250,20 +244,27 @@ public final class VisceralKeyState {
         return true;
     }
 
-    public boolean markCompletionTriggered(String triggerId, long activeSecond) {
+    public void markCompletionTriggered(String triggerId, long activeSecond) {
         if (completionTriggered) {
-            return false;
+            return;
         }
 
         completionTriggered = true;
         completionTriggerId = triggerId;
         completionTriggeredAtActiveSecond = activeSecond;
-        return true;
     }
 
     private PlayerOrganCarryState playerState(UUID playerId) {
         ensureCollections();
         return players.computeIfAbsent(playerId, ignored -> new PlayerOrganCarryState());
+    }
+
+    private static boolean matches(Vector3i position, Vector3ic target) {
+        return position != null
+            && target != null
+            && position.x() == target.x()
+            && position.y() == target.y()
+            && position.z() == target.z();
     }
 
     private void ensureCollections() {
