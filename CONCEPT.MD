@@ -8,14 +8,17 @@
 4. Systems
 5. Narrative
 6. Art Direction
+7. Scope Notes
 
 ## Game Specs
 
-Genre: Horror  
+Genre: Horror / Escape  
 Platform: Hytale  
+Game ID: `infested`  
 Visual Style: To be defined  
 Target Audience: Ages 12 and up  
-Estimated Duration: 10 to 15 minutes
+Estimated Duration: 10 to 15 minutes  
+Players: 1 to 4
 
 ## Game Overview
 
@@ -23,182 +26,282 @@ Estimated Duration: 10 to 15 minutes
 
 Game jam project built around the theme "Minigames + Horror".
 
+The original multi-minigame structure has been reduced into a single focused horror escape game. Players are trapped inside an infested spaceship and must push through the ship, search bodies and lockers, avoid living bodies, open the Visceral Door, and escape.
+
 ### Project Goal
 
-Create several short horror-themed minigames connected through a single gameplay experience.
+Create one compact, complete, multiplayer-compatible horror experience that can realistically be finished for the jam.
 
 ### Concept
 
-The game takes place inside a spaceship. Players must survive a series of horror minigames while a Lovecraftian cosmic creature stalks them and tears the ship apart.
+Players begin inside a room aboard an infested spaceship. To start the run, they must open the room's door and move into the ship.
+
+Their main objective is to escape. To do that, they must force their way through the ship until they reach the Visceral Door, a grotesque flesh door blocking the final escape route.
+
+Along the way, players cut open bodies with a knife to search for usable organs, fake organs, or nothing. They also search lockers for an access card that allows them to open locked ship doors. Living bodies roam the ship like chasers, pursuing players and making progress harder. Their pressure increases as the team advances.
 
 ### Game Pillars
 
-1. A distinctive visual identity.
-2. Clear and responsive audio feedback.
-3. A unique, tense, and terrifying atmosphere.
-4. A constant feeling of vulnerability and danger.
+1. A tense and disgusting spaceship horror atmosphere.
+2. Clear objectives that players can understand quickly.
+3. Simple interactions with strong feedback.
+4. Constant vulnerability from living bodies and uncertain loot.
+5. A scope small enough to finish and polish for the jam.
 
 ### Experience Goal
 
-Deliver an experience that is fun, intense, and unsettling, capable of creating tension, horror, disgust, and shock.
+Deliver a short, intense escape experience that creates tension, disgust, panic, and relief without requiring several separate minigames.
 
 ### Design Goals
 
-- Create striking minigames that fit the horror theme.
-- Make them entertaining and easy for players to understand.
-- Design them to be replayable.
-- Ensure they work in both single-player and multiplayer.
+- Keep the game understandable from the first room.
+- Make every mechanic serve the escape objective.
+- Preserve multiplayer support for 1 to 4 players.
+- Reuse the existing restart, session, utility, persistence, and recovery systems.
+- Reuse and adapt the existing Visceral Key work instead of building unrelated minigames.
+- Prioritize a playable end-to-end loop over extra mechanics.
 
 ## Core Loop and Mechanics
 
-### Minigame 1: "Visceral Key"
+### Main Objective
 
-Players begin in a central room. From the start, the presence of the cosmic monster is strongly felt. A massive door, fused with the creature's flesh, blocks the way forward.
+Escape the infested spaceship.
 
-**Objective:**  
-Find the required organs and place them into the door to open it.
+### Sub-Objectives
 
-**Context:**  
-The door contains cavities shaped like human organs. Bodies are scattered across the room, and players must search them to find the correct pieces.
+1. Open the starting room door.
+2. Move through the ship.
+3. Find an access card in the lockers.
+4. Open locked ship doors with the access card.
+5. Search bodies for the organs needed by the Visceral Door.
+6. Survive or avoid the living bodies.
+7. Open the Visceral Door.
+8. Reach the escape trigger.
 
-**Mechanics:**
+### Player Flow
 
-- **Opening bodies:** Players can use a knife to cut open human corpses. Doing so gives them a chance to obtain an organ.
-- **Door activation:** Once all the correct organs are placed, the door opens and the team can move to the next room.
+1. Players spawn in the starting room.
+2. Players open the first door to begin the run.
+3. Players explore the ship route.
+4. Players use a knife to open bodies.
+5. Bodies can reward real organs, fake organs, or nothing.
+6. Players search lockers to find an access card.
+7. Players use the access card to open locked doors.
+8. Living bodies chase players and increase in number or intensity as progress increases.
+9. Players reach the Visceral Door.
+10. Players insert the required real organs into the Visceral Door.
+11. The Visceral Door opens.
+12. Players escape through the final route or trigger.
 
-**Time Condition:**  
-Players have 3 minutes to complete the objective. If time runs out, the monster notices them, destroys that section of the ship, and everyone dies.
+### Win Condition
 
-### Minigame 2: "Mechanical Blackout"
+The team wins when the Visceral Door has been opened and at least one registered player reaches the escape point.
 
-After entering the next room, the door closes behind the players. A loud impact signals that the monster has struck the ship. As a result, the power system fails and the area goes dark. At the same time, hundreds of robots begin behaving erratically due to a server failure.
+### Failure Conditions
 
-**Objective:**  
-Move through the rooms, avoid the robots, and find the access card needed to advance.
+The team fails when all registered players die.
 
-**Mechanics:**
+An optional global timer may be kept if the team needs more pressure, but the preferred jam scope is to let living bodies and route pressure carry the tension.
 
-- **Flashlight:** The flashlight has limited durability. Shining it directly into a robot's eyes overloads its visual sensors, stunning it for a few seconds.
-- **Lockers:** Lockers are scattered throughout the area. One of them contains the access card for the next zone.
-- **Access Card:** Allows players to open the door to the next minigame.
+## Systems
 
-The minigame ends when:
+### Starting Room Door
 
-- All players die.
-- One or more players make it through, but the remaining players die.
-- All players successfully advance.
+Players begin in a small room. Opening the room's door starts the actual escape route.
 
-**Additional Rule:**  
-Once at least one player enters the next room, a 1 minute and 30 second timer begins. When the timer ends, the door closes and gas kills any players still trapped in the previous room.
+Purpose:
 
-### Minigame 3: "Trap Visor"
+- Gives players a clear start moment.
+- Lets the team orient before danger begins.
+- Creates a clean transition from setup into active gameplay.
 
-Players reach a set of hallways filled with traps.
+### Opening Bodies
 
-**Objective:**  
-Activate 4 levers connected to generators to restore power, disable the traps, and open the exit door.
+Players can open bodies using a knife.
 
-**Mechanics:**
+Interaction:
 
-- **Visor:** Lets players detect traps for a short period of time. It can reveal fake blocks, spikes, pits, lasers, and other dangers.
-- **Generators:** Each generator is reactivated by pulling its lever.
+- The player must hold right click with a knife in hand.
+- The body requires a configured amount of time to open fully.
+- Once opened, the body cannot be opened again.
 
-**Time Condition:**  
-Players have between 3 minutes and 30 seconds and 4 minutes to complete the challenge.
+Possible results:
 
-The minigame ends when:
+- real organ
+- fake organ
+- nothing
 
-- All players die.
-- All 4 levers have been activated.
-- Time runs out.
+Design notes:
 
-### Minigame 4: "Protect the Door"
+- Real organs are used for the Visceral Door.
+- Fake organs are decoys and should not count toward the final door.
+- Empty bodies create uncertainty and force players to keep searching.
+- The game state should decide what each body contains; player inventory should not be trusted as objective truth.
 
-Players are trapped in a room while a grotesque giant monster tries to break down the main door. The room's security system is still active.
+Jam fallback:
 
-**Objective:**  
-Reinforce and repair the door so the monster cannot break in before the event ends.
+- If true hold interaction is too risky, repeated right-click interactions can advance an open-progress value.
 
-**Mechanics:**
+### Organs
 
-- **Barricading:** Players can use boxes and other materials to repair the door by interacting with it.
-- **Door:** The door has a health bar. If it reaches 0, the monster breaks in and kills the players.
-- **Scanner:** Every 15 to 20 seconds, a movement scanner sweeps the room. If it detects a player moving during the scan, security turrets activate and kill that player.
+Real organs are the key items needed to open the Visceral Door.
 
-The minigame ends when:
+Recommended first-pass organs:
 
-- All players die.
-- The door breaks and the monster gets in.
-- Time runs out.
+- Brain
+- Heart
+- Lungs
+- Stomach
 
-### Minigame 5: "Stealth"
+The exact organ list can be adjusted to match available assets.
 
-Players enter a relatively small but long room. A horrifying creature lives there. It cannot see, but it can hear and smell with great precision.
+### Fake Organs
 
-**Objective:**  
-Cross the room and reach the other side while making as little noise as possible.
+Fake organs look useful but do not satisfy the Visceral Door.
 
-**Time Condition:**  
-Players have 2 minutes and 30 seconds to reach the next room.
+Purpose:
 
-**Mechanics:**
+- Adds uncertainty.
+- Makes body searching less deterministic.
+- Creates small moments of doubt without adding a separate puzzle.
 
-- **Monster:** The AI reacts to loud sounds and can also sense a player standing directly in front of it.
-- **Hazards:** The map contains many noise-making elements such as puddles, broken glass, loose objects, movable chairs, and bottles.
-- **Sound Meter:** Each player has a sound meter that ranges from green to red.
-- **Low or no noise:** The meter stays green.
-- **Moderate noise:** The meter rises to yellow and gives the player 1 strike.
-- **Loud noise:** Gives the player 2 strikes.
-- **Monster reaction:** If it hears a medium or loud noise, it moves toward the source of the sound.
-- **Strikes:** At 4 strikes, the monster immediately detects and kills the player.
+### Lockers
 
-The minigame ends when:
+Lockers are searchable objects placed around the ship.
 
-- All players die.
-- All players reach the next room.
-- Time runs out.
+Behavior:
 
-### Minigame 6: "Escape"
+- A locker can be searched once.
+- One locker contains the access card.
+- Other lockers may contain nothing or minor flavor loot if time allows.
 
-Players arrive at the emergency pod bay. There are 4 escape pods available, and alarms begin blaring as the monster tears the ship apart.
+MVP scope:
 
-**Objective:**  
-Repair the assigned escape pod in order to survive.
+- Use one access card.
+- The access card is a shared team objective once found.
 
-Each pod requires:
+### Access Card
 
-1. Battery
-2. Fuel
-3. Manual malfunction repairs
+The access card allows players to open locked ship doors.
 
-**Time Condition:**  
-Players have 2 minutes and 30 seconds to complete the process.
+Behavior:
 
-**Mechanics:**
+- The card is found in a locker.
+- Once found, the team can open configured access-card doors.
+- The card can exist as a real item, but shared game state is the authoritative source.
 
-- **Repair Panel:** Players must complete 3 microgames:
-  1. Turn 3 valves until they align with an orange marker on a meter.
-  2. Enter a 4-digit code shown on the screen.
-  3. To be defined.
-- **Fuel Station:** There are 2 charge bars that rise when their respective buttons are pressed. The goal is to make both bars reach the target point at the same time.
-- **Repeat Process:** This must be completed twice to obtain one fuel tank.
-- **Battery:** Located in the center of the room. Players only need to pick it up and install it; there is no puzzle involved.
+### Access-Card Doors
 
-**Resolution:**  
-Once the pod is repaired and both the fuel and battery are installed, the player can escape.
+Locked doors block progress through the ship.
 
-The minigame ends when:
+Behavior:
 
-- The players die.
-- All players escape.
-- Time runs out.
+- Doors cannot be opened until the access card has been found.
+- After the access card is found, interacting with a locked door opens it.
+- Opened doors stay open for the session.
+
+### Living Bodies
+
+Living bodies are the main enemy pressure.
+
+Behavior:
+
+- They behave similarly to zombies or chasers.
+- They pursue players through the ship.
+- They try to obstruct progress and punish slow searching.
+- Their pressure increases as players progress.
+
+Progress scaling examples:
+
+- after the starting door opens: low pressure
+- after the access card is found: increased pressure
+- after locked doors open: more pressure
+- near the Visceral Door: highest pressure
+
+MVP scope:
+
+- Use the simplest available hostile or chaser behavior.
+- The goal is to make players feel hunted, not to build complex AI.
+
+### Visceral Door
+
+Behavior:
+
+- It accepts real organs.
+- It rejects fake organs and unrelated items.
+- Once the required real organs are inserted, it opens.
+- Opening it does not instantly complete the game.
+- Players must still reach the final escape point.
+
+This system should reuse as much of the existing Visceral Key door behavior as possible.
+
+### Escape Point
+
+After opening the Visceral Door, players must reach the escape point.
+
+Behavior:
+
+- A trigger volume or similar map tool completes the session.
+- Completion should use the existing game completion flow.
+- Match history and rankings should still work.
+
+### Multiplayer
+
+The game should support 1 to 4 players.
+
+Rules:
+
+- Only registered players are part of the active session.
+- Non-registered players should not join a session already in progress.
+- Disconnect/reconnect handling should continue to use the existing framework.
+- A team can win if at least one registered player escapes.
 
 ## Narrative
 
 ### Premise
 
-You wake up aboard a spaceship alongside other crew members. A cosmic monster has invaded the ship, and you must escape before it destroys everything.
+You wake up aboard a spaceship infested by something organic and hostile. The ship is no longer safe, and the only way out is blocked by the Visceral Door.
 
 ### Player Fantasy
 
-You are a pseudo-robot crew member with no memory of your past, but with one clear objective: escape.
+You are a stranded crew member trying to escape a dying ship while cutting through bodies, forcing open locked routes, and being hunted by living corpses.
+
+### Tone
+
+The tone should be tense, grim, and visceral. The horror should come from limited time to think, disturbing body interactions, and the feeling that the ship itself is becoming hostile.
+
+## Art Direction
+
+To be defined.
+
+Recommended direction:
+
+- infested spaceship corridors
+- organic growth fused into mechanical walls
+- bloody bodies used as searchable objects
+- lockers and locked security doors
+- grotesque flesh door as the final landmark
+- living bodies with clear hostile silhouettes
+
+## Scope Notes
+
+### Keep
+
+- Existing game framework.
+- Restart and restore support.
+- Multiplayer session support.
+- Utility systems.
+- Debug tooling.
+- Existing Visceral Key body, organ, and flesh-door work where useful.
+
+### Cut For Jam
+
+The following concepts are no longer separate minigames for the jam:
+
+- Mechanical Blackout
+- Trap Visor
+- Protect the Door
+- Stealth
+- Escape pod repair
+
+Ideas from those concepts can still be reused as small map details or simple obstacles, but they should not become separate systems unless the main escape loop is already complete.
