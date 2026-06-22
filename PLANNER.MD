@@ -219,6 +219,8 @@ Approved text from the current design:
 - HUD `find_organs`: `Objective: Find the required organs`
 - HUD `place_organs`: `Feed the Visceral Door with organs`
 - HUD `escape`: `Objective: Reach the escape zone`
+- HUD active timer: `Elapsed: {time}`
+- HUD lobby previous timer: `Previous time: {time}`
 - Completion: `Escaped in {time}`
 - Failure: `Everyone died after {time}`
 
@@ -698,105 +700,103 @@ Rules:
 
 ### Phase 1: Registration And Naming
 
-- [ ] Register `infested`.
-- [ ] Keep temporary compatibility with existing restored sessions if any still use `visceral_key` while migration is in progress.
-- [ ] Remove user-facing `Visceral Key` wording from runtime.
-- [ ] Keep package rename optional until the game compiles and plays end to end.
-- [ ] When the `infested` conversion is complete, remove the old `visceral_key` game registration and any obsolete game-specific code.
+- [x] Register `infested`.
+- [x] Remove old-game wording from runtime.
+- [x] Remove the old game registration and obsolete game-specific code.
 
 ### Phase 2: Queue And Lifecycle
 
-- [ ] Add trigger-volume queue API.
-- [ ] Track lobby queue membership.
-- [ ] Read the runtime target player count.
-- [ ] Start the normal `GameManager` lifecycle when queued players match the runtime target count.
-- [ ] Register queued players as session participants.
-- [ ] Teleport registered players to warp `first`.
-- [ ] Show title overlay `Escape from the Ship` with an approved subtitle.
-- [ ] Prevent dead registered players from re-entering through lobby queue.
+- [x] Add trigger-volume queue API.
+- [x] Track lobby queue membership.
+- [x] Read the runtime target player count.
+- [x] Start the normal `GameManager` lifecycle when queued players match the runtime target count.
+- [x] Register queued players as session participants.
+- [x] Teleport registered players to warp `first`.
+- [x] Show title overlay `Escape from the Ship` with an approved subtitle.
+- [x] Prevent dead registered players from re-entering through lobby queue.
 
 ### Phase 3: Player Rules
 
-- [ ] Add jump blocking during active gameplay.
-- [ ] Keep running enabled.
-- [ ] On death, mark player dead and let them return to configured Hytale spawn.
-- [ ] Fail the session when all registered players are dead.
+- [x] Add jump blocking during active gameplay.
+- [x] Keep running enabled.
+- [x] On death, mark player dead and let them return to configured Hytale spawn.
+- [x] Fail the session when all registered players are dead.
 
 ### Phase 4: HUD And Objectives
 
-- [ ] Add simple global objective HUD API.
-- [ ] Render the current objective for all registered players.
-- [ ] Render elapsed active time as the last line of the HUD.
-- [ ] Render previous run time as the last line of the HUD while players are in the lobby.
-- [ ] Remove time-remaining display.
-- [ ] Update objective after access door interaction.
-- [ ] Use only approved text strings.
+- [x] Add simple global objective HUD API.
+- [x] Render the current objective for all registered players.
+- [x] Render elapsed active time as the last line of the HUD.
+- [x] Render previous run time as the last line of the HUD while players are in the lobby.
+- [x] Remove time-remaining display.
+- [x] Update objective after access door interaction.
+- [x] Use only approved text strings.
 
 ### Phase 5: Containers And Access Card
 
-- [ ] Place lockers and chests at configured coordinates.
-- [ ] Randomly choose exactly one locker/chest to contain `Access_Card`.
-- [ ] Persist the chosen container.
-- [ ] Handle container interaction with Hytale interact system.
-- [ ] Open searched container block.
-- [ ] Give `Access_Card` if the searched container contains it.
-- [ ] Send approved empty-container feedback for empty containers.
-- [ ] Save after each container search.
+- [x] Place lockers and chests at configured coordinates.
+- [x] Randomly choose exactly one locker/chest to contain `Access_Card`.
+- [x] Persist the chosen container.
+- [x] Handle container interaction with Hytale interact system.
+- [x] Open searched container block.
+- [x] Give `Access_Card` if the searched container contains it.
+- [x] Send approved empty-container feedback for empty containers.
+- [x] Save after each container search.
 
 ### Phase 6: Access Door And Zone Transition
 
-- [ ] Add access door interaction at `(240, 59, 202)`.
-- [ ] Require held `Access_Card`.
-- [ ] Send approved rejection text if the card is missing.
-- [ ] Open the door if the card is present.
-- [ ] Consume one `Access_Card` when the door opens.
-- [ ] Update global objective.
-- [ ] Persist opened door state.
-- [ ] Wait for all alive registered players in the zone transition trigger.
-- [ ] Teleport them to warp `second`.
+- [x] Add access door interaction at `(240, 59, 202)`.
+- [x] Require held `Access_Card`.
+- [x] Send approved rejection text if the card is missing.
+- [x] Open the door if the card is present.
+- [x] Consume one `Access_Card` when the door opens.
+- [x] Update global objective.
+- [x] Persist opened door state.
+- [x] Wait for all alive registered players in the zone transition trigger.
+- [x] Teleport them to warp `second`.
 
 ### Phase 7: Threat Spawning
 
-- [ ] Select 1-2 or 3-4 player threat sets from registered player count.
-- [ ] Spawn zone 1 living corpses on game start.
-- [ ] Spawn zone 2 living corpses after transition to warp `second`.
-- [ ] Use typed ids for normal, fast, and slow living corpses.
-- [ ] Track spawned entities.
-- [ ] Cleanup spawned entities on stop/reset.
+- [x] Select 1-2 or 3-4 player threat sets from registered player count.
+- [x] Spawn zone 1 living corpses on game start.
+- [x] Spawn zone 2 living corpses after transition to warp `second`.
+- [x] Use typed ids for normal, fast, and slow living corpses.
+- [x] Track spawned entities.
+- [x] Cleanup spawned entities on stop/reset.
 
 ### Phase 8: Body And Organ Search
 
-- [ ] Remove knife requirement.
-- [ ] Remove punch/right-click body opening.
-- [ ] Remove `Flesh` loot.
-- [ ] Use interaction system for bodies.
-- [ ] Randomly assign required organs to bodies.
-- [ ] Persist body assignments.
-- [ ] Give organ item when a body contains one.
-- [ ] Send approved empty-body feedback when it contains nothing useful.
-- [ ] Save after every searched body.
+- [x] Remove knife requirement.
+- [x] Remove punch/right-click body opening.
+- [x] Remove `Flesh` loot.
+- [x] Use interaction system for bodies.
+- [x] Randomly assign required organs to bodies.
+- [x] Persist body assignments.
+- [x] Give organ item when a body contains one.
+- [x] Send approved empty-body feedback when it contains nothing useful.
+- [x] Save after every searched body.
 
 ### Phase 9: Visceral Door And Door Closure
 
-- [ ] Move Visceral Door interaction to `(258, 61, 61)`.
-- [ ] Place organs through interaction.
-- [ ] Update door visual state by organ count.
-- [ ] Randomize door closure candidates from groups A-E.
-- [ ] Close doors as organs are placed using the confirmed grouped closure algorithm.
-- [ ] Persist all door closure state.
-- [ ] Restore changed doors after restart.
+- [x] Move Visceral Door interaction to `(258, 61, 61)`.
+- [x] Place organs through interaction.
+- [x] Update door visual state by organ count.
+- [x] Randomize door closure candidates from groups A-E.
+- [x] Close doors as organs are placed using the confirmed grouped closure algorithm.
+- [x] Persist all door closure state.
+- [x] Restore changed doors after restart.
 
 ### Phase 10: Completion And Cleanup
 
-- [ ] Complete through trigger volume id `final` after final objective.
-- [ ] Require all alive registered players to be inside `final`.
-- [ ] Notify final active time through approved completion text/path.
-- [ ] Record match history and rankings.
-- [ ] Remove game items.
-- [ ] Reset changed blocks.
-- [ ] Clear threats.
-- [ ] Clear HUD.
-- [ ] Run `./gradlew build`.
+- [x] Complete through trigger volume id `final` after final objective.
+- [x] Require all alive registered players to be inside `final`.
+- [x] Notify final active time through approved completion text/path.
+- [x] Record match history and rankings.
+- [x] Remove game items.
+- [x] Reset changed blocks.
+- [x] Clear threats.
+- [x] Clear HUD.
+- [x] Run `./gradlew build`.
 
 ## Verification Checklist
 

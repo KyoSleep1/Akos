@@ -58,7 +58,7 @@ Deliver a short, intense escape experience that creates tension, disgust, panic,
 - Make every mechanic serve the escape objective.
 - Preserve multiplayer support for 1 to 4 players.
 - Reuse the existing restart, session, utility, persistence, and recovery systems.
-- Reuse and adapt the existing Visceral Key work instead of building unrelated minigames.
+- Reuse and adapt existing body, organ, and door systems instead of building unrelated minigames.
 - Prioritize a playable end-to-end loop over extra mechanics.
 
 ## Core Loop and Mechanics
@@ -233,7 +233,7 @@ Behavior:
 - Opening it does not instantly complete the game.
 - Players must still reach the final escape point.
 
-This system should reuse as much of the existing Visceral Key door behavior as possible.
+This system should reuse as much of the existing door and organ behavior as possible.
 
 ### Escape Point
 
@@ -292,7 +292,7 @@ Recommended direction:
 - Multiplayer session support.
 - Utility systems.
 - Debug tooling.
-- Existing Visceral Key body, organ, and flesh-door work where useful.
+- Existing body, organ, and door behavior where useful.
 
 ### Cut For Jam
 

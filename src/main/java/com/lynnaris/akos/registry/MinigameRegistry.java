@@ -3,7 +3,7 @@ package com.lynnaris.akos.registry;
 import com.lynnaris.akos.game.exception.MinigameRegistryException;
 import com.lynnaris.akos.minigame.MinigameDefinition;
 
-import com.lynnaris.akos.minigame.visceral.VisceralKeyMinigame;
+import com.lynnaris.akos.minigame.infested.InfestedMinigame;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -26,7 +26,7 @@ public final class MinigameRegistry {
 
   private static void registerAll() {
     MinigameRegistry.registerAll(List.of(
-        new MinigameDefinition(VisceralKeyMinigame.ID, VisceralKeyMinigame::build)
+        new MinigameDefinition(InfestedMinigame.ID, InfestedMinigame::build)
     ));
   }
 

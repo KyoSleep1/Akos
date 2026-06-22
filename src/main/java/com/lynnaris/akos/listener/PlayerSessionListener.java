@@ -12,6 +12,7 @@ import com.lynnaris.akos.AkosPlugin;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.util.player.GamePlayerUtil;
 import com.lynnaris.akos.game.player.PlayerRecoveryState;
+import com.lynnaris.akos.minigame.infested.hud.InfestedObjectiveHudService;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -56,6 +57,7 @@ public final class PlayerSessionListener {
         event.getPlayerRef(),
         PLAYER_MODEL_ASSET_ID
     );
+    InfestedObjectiveHudService.showLobbyHud(event.getPlayerRef().getStore(), event.getPlayerRef());
   }
 
   private static void onPlayerDisconnect(PlayerDisconnectEvent event) {
