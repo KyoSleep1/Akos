@@ -1,6 +1,7 @@
 package com.lynnaris.akos.minigame.infested.system;
 
 import com.hypixel.hytale.builtin.teleport.TeleportPlugin.WarpComponent;
+import com.hypixel.hytale.protocol.SoundCategory;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.RemoveReason;
 import com.hypixel.hytale.component.Store;
@@ -11,15 +12,20 @@ import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.entity.InteractionContext;
 import com.hypixel.hytale.server.core.entity.UUIDComponent;
 import com.hypixel.hytale.server.core.entity.entities.Player;
+import com.hypixel.hytale.server.core.inventory.ActiveSlotInventoryComponent;
+import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.entity.entities.player.movement.MovementManager;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
 import com.hypixel.hytale.server.core.inventory.transaction.ItemStackSlotTransaction;
 import com.hypixel.hytale.server.core.inventory.transaction.ItemStackTransaction;
+import com.hypixel.hytale.server.core.asset.type.soundevent.config.SoundEvent;
 import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageCause;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageSystems;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
+import com.hypixel.hytale.server.core.universe.world.ParticleUtil;
+import com.hypixel.hytale.server.core.universe.world.SoundUtil;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.npc.INonPlayerCharacter;
@@ -30,7 +36,6 @@ import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.GameSession;
 import com.lynnaris.akos.game.inventory.PlayerInventorySection;
 import com.lynnaris.akos.game.player.PlayerSessionState;
-import com.lynnaris.akos.game.util.block.GameBlockUtil;
 import com.lynnaris.akos.game.util.damage.GameDamageUtil;
 import com.lynnaris.akos.game.util.inventory.GameInventoryUtil;
 import com.lynnaris.akos.game.util.item.GameItemUtil;
@@ -42,7 +47,6 @@ import com.lynnaris.akos.minigame.infested.config.InfestedArena;
 import com.lynnaris.akos.minigame.infested.config.InfestedAssets;
 import com.lynnaris.akos.minigame.infested.hud.InfestedObjectiveHudService;
 import com.lynnaris.akos.minigame.infested.state.BodyState;
-import com.lynnaris.akos.minigame.infested.state.DoorClosureState;
 import com.lynnaris.akos.minigame.infested.state.InfestedState;
 import com.lynnaris.akos.minigame.infested.state.OrganType;
 import com.lynnaris.akos.minigame.infested.state.SearchableContainerState;
@@ -58,9 +62,12 @@ public final class InfestedSystem {
 
     private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
     private static final String ENVIRONMENT_DAMAGE_CAUSE_ID = "environment";
-    private static final String ACCESS_DOOR_REJECTION = "You need an Access Card to access this zone";
     private static final String EMPTY_SEARCH_RESULT = "You couldn't find anything useful";
-    private static final int DOORS_CLOSED_PER_ORGAN = 4;
+    private static final String VISCERAL_BLOCK_PROMPT = "Feed the Visceral Door with organs";
+    private static final String COMPLETION_TITLE = "Objective Complete";
+    private static final String COMPLETION_SUBTITLE = "All organs delivered";
+    private static final String BODY_OPEN_SOUND_ID = "AKOS_SFX_Visceral_Cut2";
+    private static final String BODY_OPEN_PARTICLE_ID = "AKOS_PFX_Blood_Burst";
     private static final PlayerInventorySection[] GAME_INVENTORY_SECTIONS = {
         PlayerInventorySection.HOTBAR,
         PlayerInventorySection.TOOLS,
@@ -78,9 +85,7 @@ public final class InfestedSystem {
         GameItemUtil.validateItems(InfestedAssets.gameItemIds());
         InfestedBlockUtil.validateSearchableBlocks();
         InfestedBlockUtil.validateCorpseBlocks();
-        InfestedBlockUtil.validateVisceralDoorStates();
         validateThreats();
-        tryValidateShipDoorStates();
     }
 
     public static void startSession(GameSession session, InfestedState state) {
@@ -89,7 +94,6 @@ public final class InfestedSystem {
         state.setWorldId(world.getWorldConfig().getUuid());
         state.clearZonePresence();
         state.save(session);
-
         placeArenaBlocks(world, state);
         spawnThreatsForZone(session, state, world, 1);
 
@@ -106,19 +110,17 @@ public final class InfestedSystem {
     public static void restoreSession(GameSession session, InfestedState state) {
         World world = findStateWorld(state)
             .orElseGet(() -> GameWarpUtil.requireWarpWorld(GameWarpUtil.requireWarp(InfestedArena.FIRST_WARP_ID)));
-
         placeArenaBlocks(world, state);
-        restoreDoorStates(world, state);
         InfestedObjectiveHudService.showOrUpdateSessionHud(session, state);
         GamePlayerUtil.forRegisteredPlayer(session, InfestedSystem::applyJumpBlock);
     }
 
     public static void stopSession(GameSession session, InfestedState state) {
         findStateWorld(state).ifPresent(world -> {
-            resetTemporaryDoors(world, state);
             removeSpawnedThreats(world, state);
         });
 
+        InfestedObjectiveHudService.removeSessionHud(session);
         GamePlayerUtil.forRegisteredPlayer(session, (playerRef, store, playerRefComponent) -> {
             cleanupGameItems(playerRef, store, playerRefComponent);
             resetMovement(playerRef, store, playerRefComponent);
@@ -197,34 +199,6 @@ public final class InfestedSystem {
         saveAndUpdate(session, state);
     }
 
-    public static void handleAccessDoorInteraction(
-        GameSession session,
-        InfestedState state,
-        PlayerRef playerRef,
-        InteractionContext context
-    ) {
-        if (context == null || state.isAccessDoorOpened()) {
-            return;
-        }
-
-        ItemStack heldItem = context.getHeldItem();
-
-        if (isNotItem(heldItem, InfestedAssets.ACCESS_CARD_ITEM_ID)) {
-            playerRef.sendMessage(Message.raw(ACCESS_DOOR_REJECTION));
-            return;
-        }
-
-        if (!removeOneHeldItem(context, InfestedAssets.ACCESS_CARD_ITEM_ID)) {
-            playerRef.sendMessage(Message.raw(ACCESS_DOOR_REJECTION));
-            return;
-        }
-
-        state.markAccessDoorOpened();
-        state.setCurrentObjectiveKey(InfestedState.OBJECTIVE_REACH_ZONE_TWO);
-        openAccessDoor(state);
-        saveAndUpdate(session, state);
-    }
-
     public static void handleBodyInteraction(
         GameSession session,
         InfestedState state,
@@ -246,24 +220,31 @@ public final class InfestedSystem {
         }
 
         World world = store.getExternalData().getWorld();
+        playBodyOpenEffects(bodyState, store);
         openCorpse(world, bodyState);
         saveAndUpdate(session, state);
     }
 
-    public static void handleVisceralDoorInteraction(
+    public static void handleVisceralBlockInteraction(
         GameSession session,
         InfestedState state,
         PlayerRef playerRef,
         InteractionContext context
     ) {
-        if (context == null || state.isVisceralDoorOpened()) {
+        if (context == null) {
             return;
         }
 
         ItemStack heldItem = context.getHeldItem();
         OrganType organType = OrganType.fromItemId(heldItem == null ? null : heldItem.getItemId()).orElse(null);
 
-        if (organType == null || state.getDoorOrgans().get(organType).isFilled()) {
+        if (organType == null) {
+            playerRef.sendMessage(Message.raw(VISCERAL_BLOCK_PROMPT));
+            return;
+        }
+
+        if (state.isOrganPlaced(organType)) {
+            playerRef.sendMessage(Message.raw("That organ has already been delivered."));
             return;
         }
 
@@ -281,8 +262,59 @@ public final class InfestedSystem {
             return;
         }
 
-        closeNextRandomDoors(state);
-        updateVisceralDoor(state);
+        if (state.allOrgansPlaced()) {
+            completeFromFinalOrgan(session, state);
+            return;
+        }
+
+        announceRemainingOrgans(session, state);
+        saveAndUpdate(session, state);
+    }
+
+    public static void handleVisceralBlockPunchInteraction(
+        GameSession session,
+        InfestedState state,
+        PlayerRef playerRef,
+        Store<EntityStore> store,
+        Ref<EntityStore> playerRefComponent
+    ) {
+        if (playerRefComponent == null || !playerRefComponent.isValid()) {
+            return;
+        }
+
+        ItemStack heldItem = GameInventoryUtil.getHeldItem(store, playerRefComponent);
+        OrganType organType = OrganType.fromItemId(heldItem == null ? null : heldItem.getItemId()).orElse(null);
+
+        if (organType == null) {
+            playerRef.sendMessage(Message.raw(VISCERAL_BLOCK_PROMPT));
+            return;
+        }
+
+        if (state.isOrganPlaced(organType)) {
+            playerRef.sendMessage(Message.raw("That organ has already been delivered."));
+            return;
+        }
+
+        if (!removeOneHeldItem(store, playerRefComponent, organType.itemId())) {
+            return;
+        }
+
+        boolean placed = state.markOrganPlaced(
+            organType,
+            playerRef.getUuid(),
+            session.getAccumulatedActiveTime().toSeconds()
+        );
+
+        if (!placed) {
+            return;
+        }
+
+        if (state.allOrgansPlaced()) {
+            completeFromFinalOrgan(session, state);
+            return;
+        }
+
+        announceRemainingOrgans(session, state);
         saveAndUpdate(session, state);
     }
 
@@ -396,6 +428,46 @@ public final class InfestedSystem {
         return transaction.succeeded();
     }
 
+    public static boolean removeOneHeldItem(
+        Store<EntityStore> store,
+        Ref<EntityStore> playerRefComponent,
+        String itemId
+    ) {
+        if (playerRefComponent == null || !playerRefComponent.isValid()) {
+            return false;
+        }
+
+        for (ActiveSlotInventoryComponent component : activeSlotComponents(store, playerRefComponent)) {
+            if (component == null || component.getInventory() == null) {
+                continue;
+            }
+
+            short activeSlot = component.getActiveSlot();
+
+            if (activeSlot < 0) {
+                continue;
+            }
+
+            ItemStack activeItem = component.getActiveItem();
+
+            if (isNotItem(activeItem, itemId)) {
+                continue;
+            }
+
+            ItemStackSlotTransaction transaction = component.getInventory().removeItemStackFromSlot(
+                activeSlot,
+                new ItemStack(itemId, 1),
+                1
+            );
+
+            if (transaction.succeeded()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void validateThreats() {
         NPCPlugin npcPlugin = NPCPlugin.get();
 
@@ -408,35 +480,10 @@ public final class InfestedSystem {
         }
     }
 
-    private static void tryValidateShipDoorStates() {
-        try {
-            GameBlockUtil.requireBlockStateVariant(InfestedAssets.SHIP_DOOR_BLOCK_ID, InfestedAssets.DOOR_OPEN_STATE);
-            GameBlockUtil.requireBlockStateVariant(InfestedAssets.SHIP_DOOR_BLOCK_ID, InfestedAssets.DOOR_BLOCKED_STATE);
-        } catch (RuntimeException exception) {
-            logWarning("Ship door block/state validation failed. Update InfestedAssets.SHIP_DOOR_BLOCK_ID if needed.", exception);
-        }
-    }
-
     private static void placeArenaBlocks(World world, InfestedState state) {
         world.execute(() -> {
-            resetTemporaryDoors(world, state);
             placeContainers(world, state);
             placeCorpseBlocks(world, state);
-            placeVisceralDoor(world, state);
-        });
-    }
-
-    private static void restoreDoorStates(World world, InfestedState state) {
-        world.execute(() -> {
-            if (state.isAccessDoorOpened()) {
-                tryPlaceShipDoorState(world, InfestedArena.ACCESS_DOOR_POSITION, InfestedAssets.DOOR_OPEN_STATE);
-            }
-
-            for (DoorClosureState doorClosureState : state.getDoorClosures()) {
-                if (doorClosureState.isBlocked()) {
-                    tryPlaceShipDoorState(world, doorClosureState.getBlockPosition(), InfestedAssets.DOOR_BLOCKED_STATE);
-                }
-            }
         });
     }
 
@@ -485,61 +532,6 @@ public final class InfestedSystem {
             bodyState.getBlockPosition(),
             bodyState.getPoseNumber()
         ));
-    }
-
-    private static void placeVisceralDoor(World world, InfestedState state) {
-        int placedOrganCount = state.getPlacedOrganCount();
-
-        if (placedOrganCount <= 0) {
-            InfestedBlockUtil.placeVisceralDoorBase(world, InfestedArena.VISCERAL_DOOR_POSITION);
-            return;
-        }
-
-        InfestedBlockUtil.placeVisceralDoorStage(
-            world,
-            InfestedArena.VISCERAL_DOOR_POSITION,
-            Math.min(placedOrganCount, 4)
-        );
-    }
-
-    private static void updateVisceralDoor(InfestedState state) {
-        findStateWorld(state).ifPresent(world -> world.execute(() -> placeVisceralDoor(world, state)));
-    }
-
-    private static void openAccessDoor(InfestedState state) {
-        findStateWorld(state).ifPresent(world ->
-            world.execute(() -> tryPlaceShipDoorState(world, InfestedArena.ACCESS_DOOR_POSITION, InfestedAssets.DOOR_OPEN_STATE)));
-    }
-
-    private static void closeNextRandomDoors(InfestedState state) {
-        for (DoorClosureState doorClosureState : state.claimNextDoorClosureBatch(DOORS_CLOSED_PER_ORGAN)) {
-            findStateWorld(state).ifPresent(world -> world.execute(() ->
-                tryPlaceShipDoorState(world, doorClosureState.getBlockPosition(), InfestedAssets.DOOR_BLOCKED_STATE)));
-        }
-    }
-
-    private static void resetTemporaryDoors(World world, InfestedState state) {
-        tryPlaceShipDoorBase(world, InfestedArena.ACCESS_DOOR_POSITION);
-
-        for (DoorClosureState doorClosureState : state.getDoorClosures()) {
-            tryPlaceShipDoorBase(world, doorClosureState.getBlockPosition());
-        }
-    }
-
-    private static void tryPlaceShipDoorState(World world, org.joml.Vector3ic position, String stateId) {
-        try {
-            InfestedBlockUtil.placeShipDoorState(world, position, stateId);
-        } catch (RuntimeException exception) {
-            logWarning("Could not set ship door state '" + stateId + "' at " + position + ".", exception);
-        }
-    }
-
-    private static void tryPlaceShipDoorBase(World world, org.joml.Vector3ic position) {
-        try {
-            InfestedBlockUtil.placeShipDoorBase(world, position);
-        } catch (RuntimeException exception) {
-            logWarning("Could not reset ship door at " + position + ".", exception);
-        }
     }
 
     private static void spawnThreatsForZone(GameSession session, InfestedState state, World world, int zone) {
@@ -643,13 +635,8 @@ public final class InfestedSystem {
             return;
         }
 
-        MovementSettings settings = movementManager.getSettings();
-        settings.jumpForce = 0.0F;
-        settings.swimJumpForce = 0.0F;
-        settings.fallJumpForce = 0.0F;
-        settings.jumpBufferDuration = 0.0F;
-        settings.jumpBufferMaxYVelocity = 0.0F;
-        settings.autoJumpDisableJumping = true;
+        disableJump(movementManager.getSettings());
+        disableJump(movementManager.getDefaultSettings());
         movementManager.update(playerRef.getPacketHandler());
     }
 
@@ -665,10 +652,79 @@ public final class InfestedSystem {
         }
     }
 
+    private static void disableJump(MovementSettings settings) {
+        if (settings == null) {
+            return;
+        }
+
+        settings.jumpForce = 0.0F;
+        settings.swimJumpForce = 0.0F;
+        settings.fallJumpForce = 0.0F;
+        settings.variableJumpFallForce = 0.0F;
+        settings.jumpBufferDuration = 0.0F;
+        settings.jumpBufferMaxYVelocity = 0.0F;
+        settings.autoJumpDisableJumping = true;
+    }
+
     private static void saveAndUpdate(GameSession session, InfestedState state) {
         state.save(session);
         GameManager.saveNow();
         InfestedObjectiveHudService.showOrUpdateSessionHud(session, state);
+    }
+
+    private static ActiveSlotInventoryComponent[] activeSlotComponents(
+        Store<EntityStore> store,
+        Ref<EntityStore> playerRefComponent
+    ) {
+        return new ActiveSlotInventoryComponent[] {
+            store.getComponent(playerRefComponent, InventoryComponent.Hotbar.getComponentType()),
+            store.getComponent(playerRefComponent, InventoryComponent.Tool.getComponentType()),
+            store.getComponent(playerRefComponent, InventoryComponent.Utility.getComponentType())
+        };
+    }
+
+    private static void announceRemainingOrgans(GameSession session, InfestedState state) {
+        if (state.allOrgansPlaced()) {
+            GamePlayerUtil.sendToRegisteredPlayers(session, "All organs delivered. Escape.");
+            return;
+        }
+
+        String remaining = state.getRemainingOrgans().stream()
+            .map(InfestedSystem::formatOrganName)
+            .collect(java.util.stream.Collectors.joining(", "));
+
+        GamePlayerUtil.sendToRegisteredPlayers(session, "Organs remaining: " + remaining);
+    }
+
+    private static String formatOrganName(OrganType organType) {
+        String lower = organType.name().toLowerCase(java.util.Locale.ROOT);
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+    }
+
+    private static void playBodyOpenEffects(BodyState bodyState, Store<EntityStore> store) {
+        Vector3d effectPosition = new Vector3d(
+            bodyState.getBlockPosition().x() + 0.5D,
+            bodyState.getBlockPosition().y() + 0.5D,
+            bodyState.getBlockPosition().z() + 0.5D
+        );
+        int soundIndex = SoundEvent.getAssetMap().getIndexOrDefault(BODY_OPEN_SOUND_ID, SoundEvent.EMPTY_ID);
+
+        if (soundIndex != SoundEvent.EMPTY_ID) {
+            SoundUtil.playSoundEvent3d(soundIndex, SoundCategory.SFX, effectPosition, store);
+        }
+
+        ParticleUtil.spawnParticleEffect(BODY_OPEN_PARTICLE_ID, effectPosition, store);
+    }
+
+    private static void completeFromFinalOrgan(GameSession session, InfestedState state) {
+        state.markCompletionTriggered("organs_complete", session.getAccumulatedActiveTime().toSeconds());
+        state.save(session);
+        GameManager.saveNow();
+        GamePlayerUtil.sendToRegisteredPlayers(session, "All organs delivered.");
+        GamePlayerUtil.forRegisteredPlayer(session, (playerRef, store, playerRefComponent) ->
+            GamePlayerUtil.showTitle(playerRef, COMPLETION_TITLE, COMPLETION_SUBTITLE));
+        sendCompletionMessage(session);
+        GameManager.complete(com.lynnaris.akos.game.history.MatchResult.COMPLETED);
     }
 
     private static java.util.Optional<World> findStateWorld(InfestedState state) {

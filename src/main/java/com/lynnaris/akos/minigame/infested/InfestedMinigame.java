@@ -92,8 +92,7 @@ public final class InfestedMinigame extends AbstractMinigame {
 
     @Override
     public boolean acceptsCompletionTrigger(GameSession session, String triggerId) {
-        InfestedState state = InfestedState.load(session);
-        return state.isVisceralDoorOpened() && InfestedSystem.isAllowedCompletionTrigger(triggerId);
+        return false;
     }
 
     @Override

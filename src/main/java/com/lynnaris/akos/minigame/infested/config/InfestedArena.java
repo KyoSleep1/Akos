@@ -13,7 +13,6 @@ public final class InfestedArena {
     public static final String FIRST_WARP_ID = "first";
     public static final String SECOND_WARP_ID = "second";
 
-    public static final Vector3i ACCESS_DOOR_POSITION = new Vector3i(240, 59, 202);
     public static final Vector3i VISCERAL_DOOR_POSITION = new Vector3i(258, 61, 61);
     public static final Set<String> COMPLETION_TRIGGER_IDS = Set.of(FINAL_TRIGGER_ID);
 
@@ -103,18 +102,6 @@ public final class InfestedArena {
         position(245, 64, 6)
     );
 
-    public static final List<List<Vector3i>> DOOR_CLOSURE_GROUPS = List.of(
-        List.of(
-            position(216, 60, 49), position(211, 60, 55), position(206, 60, 49), position(210, 60, 44)),
-        List.of(
-            position(245, 64, 10), position(250, 62, 16), position(246, 62, 20), position(240, 62, 17)),
-        List.of(
-            position(284, 61, 53), position(278, 60, 48), position(285, 60, 42), position(288, 60, 47)),
-        List.of(position(250, 61, 85), position(261, 61, 86), position(256, 61, 92)),
-        List.of(
-            position(216, 61, 92), position(212, 61, 88), position(217, 61, 82), position(223, 61, 89))
-    );
-
     private static final List<ThreatSpawn> ZONE_ONE_SMALL = List.of(
         new ThreatSpawn(1, position(212, 59, 225), ThreatType.NORMAL),
         new ThreatSpawn(1, position(257, 59, 212), ThreatType.FAST)
@@ -164,10 +151,6 @@ public final class InfestedArena {
 
     public static String bodyId(int index) {
         return "body_" + String.format("%03d", index + 1);
-    }
-
-    public static String doorClosureId(int index) {
-        return "closure_" + String.format("%03d", index + 1);
     }
 
     public static String threatId(int zone, int index) {

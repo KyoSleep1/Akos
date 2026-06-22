@@ -85,14 +85,12 @@ public final class InfestedObjectiveHudService {
 
     public static String objectiveText(String objectiveKey) {
         return switch (objectiveKey) {
-            case InfestedState.OBJECTIVE_FIND_ACCESS_CARD -> "Objective: Find an Access Card";
-            case InfestedState.OBJECTIVE_OPEN_ACCESS_DOOR -> "Objective: Open the locked door";
+            case InfestedState.OBJECTIVE_FIND_ACCESS_CARD -> "Objective: Find the key on the boxes and lockers";
             case InfestedState.OBJECTIVE_REACH_ZONE_TWO -> "Objective: Reach the next zone";
-            case InfestedState.OBJECTIVE_FIND_ORGANS -> "Objective: Find the required organs";
+            case InfestedState.OBJECTIVE_FIND_ORGANS -> "Objective: Find the organs";
             case InfestedState.OBJECTIVE_PLACE_ORGANS -> "Feed the Visceral Door with organs";
-            case InfestedState.OBJECTIVE_ESCAPE -> "Objective: Reach the escape zone";
-            case InfestedState.OBJECTIVE_ESCAPE_FROM_SHIP -> "Objective: Escape from the ship";
-            default -> "Objective: Escape from the ship";
+            case InfestedState.OBJECTIVE_ESCAPE -> "Objective: Escape";
+            default -> "Objective: Escape";
         };
     }
 

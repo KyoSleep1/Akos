@@ -21,11 +21,6 @@ public final class InfestedAssets {
     public static final String CORPSE_ANIMATION_PREFIX = "Pose_";
 
     public static final String VISCERAL_DOOR_BLOCK_ID = "Visceral_Door";
-    public static final String VISCERAL_DOOR_STAGE_PREFIX = "Visceral_Door_";
-
-    public static final String SHIP_DOOR_BLOCK_ID = "Door";
-    public static final String DOOR_OPEN_STATE = "OpenDoorOut";
-    public static final String DOOR_BLOCKED_STATE = "Blocked";
 
     public static final String LIVING_CORPSE_NORMAL_ID = "Living_Corpse_Normal";
     public static final String LIVING_CORPSE_FAST_ID = "Living_Corpse_Fast";
@@ -50,9 +45,5 @@ public final class InfestedAssets {
 
     public static String corpseAnimationId(int poseNumber) {
         return CORPSE_ANIMATION_PREFIX + poseNumber;
-    }
-
-    public static String visceralDoorStageState(int stage) {
-        return VISCERAL_DOOR_STAGE_PREFIX + stage;
     }
 }

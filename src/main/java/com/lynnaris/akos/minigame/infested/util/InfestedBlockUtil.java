@@ -29,17 +29,6 @@ public final class InfestedBlockUtil {
         }
     }
 
-    public static void validateVisceralDoorStates() {
-        GameBlockUtil.requirePlaceableBlockType(InfestedAssets.VISCERAL_DOOR_BLOCK_ID);
-
-        for (int stage = 1; stage <= 4; stage++) {
-            GameBlockUtil.requireBlockStateVariant(
-                InfestedAssets.VISCERAL_DOOR_BLOCK_ID,
-                InfestedAssets.visceralDoorStageState(stage)
-            );
-        }
-    }
-
     public static void placeContainer(World world, Vector3ic position, String blockItemId) {
         GameBlockUtil.setPlacedBlockType(
             world,
@@ -55,44 +44,6 @@ public final class InfestedBlockUtil {
 
     public static void placeOpenCorpsePoseStateVariant(World world, Vector3ic position, int poseNumber) {
         placeCorpsePoseStateVariant(world, position, InfestedAssets.CORPSE_OPEN_BLOCK_ID, poseNumber, "Open corpse");
-    }
-
-    public static void placeVisceralDoorBase(World world, Vector3ic position) {
-        GameBlockUtil.setPlacedBlockType(
-            world,
-            position,
-            GameBlockUtil.requirePlaceableBlockType(InfestedAssets.VISCERAL_DOOR_BLOCK_ID),
-            "Visceral Door"
-        );
-    }
-
-    public static void placeVisceralDoorStage(World world, Vector3ic position, int stage) {
-        GameBlockUtil.setPlacedBlockState(
-            world,
-            position,
-            InfestedAssets.VISCERAL_DOOR_BLOCK_ID,
-            InfestedAssets.visceralDoorStageState(stage),
-            "Visceral Door stage"
-        );
-    }
-
-    public static void placeShipDoorState(World world, Vector3ic position, String stateId) {
-        GameBlockUtil.setPlacedBlockState(
-            world,
-            position,
-            InfestedAssets.SHIP_DOOR_BLOCK_ID,
-            stateId,
-            "Ship door"
-        );
-    }
-
-    public static void placeShipDoorBase(World world, Vector3ic position) {
-        GameBlockUtil.setPlacedBlockType(
-            world,
-            position,
-            GameBlockUtil.requirePlaceableBlockType(InfestedAssets.SHIP_DOOR_BLOCK_ID),
-            "Ship door"
-        );
     }
 
     private static void placeCorpsePoseStateVariant(

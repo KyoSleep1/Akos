@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,7 +19,6 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
-import org.joml.Vector3i;
 import org.joml.Vector3ic;
 
 public final class InfestedState {
@@ -28,9 +26,7 @@ public final class InfestedState {
     public static final int SCHEMA_VERSION = 1;
     public static final String KEY = "infested:state";
 
-    public static final String OBJECTIVE_ESCAPE_FROM_SHIP = "escape_from_ship";
     public static final String OBJECTIVE_FIND_ACCESS_CARD = "find_access_card";
-    public static final String OBJECTIVE_OPEN_ACCESS_DOOR = "open_access_door";
     public static final String OBJECTIVE_REACH_ZONE_TWO = "reach_zone_two";
     public static final String OBJECTIVE_FIND_ORGANS = "find_organs";
     public static final String OBJECTIVE_PLACE_ORGANS = "place_organs";
@@ -40,19 +36,14 @@ public final class InfestedState {
     private UUID worldId;
     private String currentObjectiveKey;
     private boolean accessCardAcquired;
-    private boolean accessDoorOpened;
-    private boolean accessCardConsumed;
     private boolean zoneTwoReached;
-    private boolean visceralDoorOpened;
     private boolean failureTriggered;
     private boolean completionTriggered;
     private String completionTriggerId;
     private Long completionTriggeredAtActiveSecond;
-    private List<OrganType> requiredOrgans;
     private Map<String, SearchableContainerState> containers;
     private Map<String, BodyState> bodies;
-    private Map<OrganType, DoorOrganState> doorOrgans;
-    private Map<String, DoorClosureState> doorClosures;
+    private Map<OrganType, OrganPlacementState> organPlacements;
     private Map<String, ThreatSpawnState> threatSpawns;
     private Set<UUID> zoneTwoPresentPlayers;
     private Set<UUID> finalPresentPlayers;
@@ -64,19 +55,12 @@ public final class InfestedState {
         InfestedState state = new InfestedState();
         state.schemaVersion = SCHEMA_VERSION;
         state.currentObjectiveKey = OBJECTIVE_FIND_ACCESS_CARD;
-        state.requiredOrgans = List.copyOf(OrganType.requiredOrgans());
         state.containers = createContainers(session.getSessionId());
         state.bodies = createBodies(session.getSessionId());
-        state.doorOrgans = new EnumMap<>(OrganType.class);
-        state.doorClosures = createDoorClosures(session.getSessionId());
+        state.organPlacements = createOrganPlacements();
         state.threatSpawns = createThreatSpawns(session.getTeamSession().size());
         state.zoneTwoPresentPlayers = new LinkedHashSet<>();
         state.finalPresentPlayers = new LinkedHashSet<>();
-
-        for (OrganType organType : OrganType.requiredOrgans()) {
-            state.doorOrgans.put(organType, new DoorOrganState(organType));
-        }
-
         state.validate();
         return state;
     }
@@ -114,10 +98,6 @@ public final class InfestedState {
             throw new SessionValidationException("Unsupported Infested state schema: " + schemaVersion + ".");
         }
 
-        if (!new HashSet<>(requiredOrgans).containsAll(OrganType.requiredOrgans())) {
-            throw new SessionValidationException("Infested state is missing required organs.");
-        }
-
         if (containers.isEmpty()) {
             throw new SessionValidationException("Infested state must contain searchable containers.");
         }
@@ -135,8 +115,8 @@ public final class InfestedState {
         }
 
         for (OrganType organType : OrganType.requiredOrgans()) {
-            if (!doorOrgans.containsKey(organType)) {
-                throw new SessionValidationException("Infested door is missing organ state for " + organType + ".");
+            if (!organPlacements.containsKey(organType)) {
+                throw new SessionValidationException("Infested state is missing placement state for " + organType + ".");
             }
 
             boolean organAvailable = bodies.values().stream()
@@ -145,10 +125,6 @@ public final class InfestedState {
             if (!organAvailable) {
                 throw new SessionValidationException("Infested bodies are missing " + organType + ".");
             }
-        }
-
-        if (doorClosures.isEmpty()) {
-            throw new SessionValidationException("Infested state must contain door closure candidates.");
         }
     }
 
@@ -180,29 +156,12 @@ public final class InfestedState {
         accessCardAcquired = true;
     }
 
-    public boolean isAccessDoorOpened() {
-        return accessDoorOpened;
-    }
-
-    public void markAccessDoorOpened() {
-        accessDoorOpened = true;
-        accessCardConsumed = true;
-    }
-
-    public boolean isAccessCardConsumed() {
-        return accessCardConsumed;
-    }
-
     public boolean isZoneTwoReached() {
         return zoneTwoReached;
     }
 
     public void markZoneTwoReached() {
         zoneTwoReached = true;
-    }
-
-    public boolean isVisceralDoorOpened() {
-        return visceralDoorOpened;
     }
 
     public boolean isFailureTriggered() {
@@ -231,16 +190,6 @@ public final class InfestedState {
         return Collections.unmodifiableCollection(bodies.values());
     }
 
-    public Map<OrganType, DoorOrganState> getDoorOrgans() {
-        ensureCollections();
-        return Collections.unmodifiableMap(doorOrgans);
-    }
-
-    public Collection<DoorClosureState> getDoorClosures() {
-        ensureCollections();
-        return Collections.unmodifiableCollection(doorClosures.values());
-    }
-
     public Collection<ThreatSpawnState> getThreatSpawns() {
         ensureCollections();
         return Collections.unmodifiableCollection(threatSpawns.values());
@@ -253,10 +202,24 @@ public final class InfestedState {
             .toList();
     }
 
+    public Collection<OrganType> getRemainingOrgans() {
+        ensureCollections();
+        return OrganType.requiredOrgans().stream()
+            .filter(organType -> !organPlacements.get(organType).isPlaced())
+            .toList();
+    }
+
     public Optional<SearchableContainerState> findContainerAt(Vector3ic targetBlock) {
         ensureCollections();
         return containers.values().stream()
             .filter(container -> matches(container.getBlockPosition(), targetBlock))
+            .findFirst();
+    }
+
+    public Optional<SearchableContainerState> findContainerNear(Vector3ic targetBlock) {
+        ensureCollections();
+        return containers.values().stream()
+            .filter(container -> isNearContainer(container.getBlockPosition(), targetBlock))
             .findFirst();
     }
 
@@ -267,19 +230,10 @@ public final class InfestedState {
             .findFirst();
     }
 
-    public Optional<DoorClosureState> findDoorClosureAt(Vector3ic targetBlock) {
-        ensureCollections();
-        return doorClosures.values().stream()
-            .filter(doorClosure -> matches(doorClosure.getBlockPosition(), targetBlock))
-            .findFirst();
-    }
-
     public boolean isArenaProtectedBlock(Vector3ic targetBlock) {
-        return matches(InfestedArena.ACCESS_DOOR_POSITION, targetBlock)
-            || matches(InfestedArena.VISCERAL_DOOR_POSITION, targetBlock)
+        return matches(InfestedArena.VISCERAL_DOOR_POSITION, targetBlock)
             || findContainerAt(targetBlock).isPresent()
-            || findBodyAt(targetBlock).isPresent()
-            || findDoorClosureAt(targetBlock).isPresent();
+            || findBodyAt(targetBlock).isPresent();
     }
 
     public void markContainerOpened(String containerId, UUID playerId, long activeSecond) {
@@ -293,7 +247,7 @@ public final class InfestedState {
 
         if (containerState.containsAccessCard()) {
             markAccessCardAcquired();
-            setCurrentObjectiveKey(OBJECTIVE_OPEN_ACCESS_DOOR);
+            setCurrentObjectiveKey(OBJECTIVE_REACH_ZONE_TWO);
         }
     }
 
@@ -312,20 +266,19 @@ public final class InfestedState {
     }
 
     public boolean markOrganPlaced(OrganType organType, UUID playerId, long activeSecond) {
-        DoorOrganState doorOrganState = doorOrgans.get(organType);
+        OrganPlacementState placementState = organPlacements.get(organType);
 
-        if (doorOrganState == null) {
+        if (placementState == null) {
             throw new SessionValidationException("Unknown Infested organ '" + organType + "'.");
         }
 
-        if (doorOrganState.isFilled()) {
+        if (placementState.isPlaced()) {
             return false;
         }
 
-        doorOrganState.fill(playerId, activeSecond);
+        placementState.place(playerId, activeSecond);
 
         if (allOrgansPlaced()) {
-            visceralDoorOpened = true;
             setCurrentObjectiveKey(OBJECTIVE_ESCAPE);
         } else {
             setCurrentObjectiveKey(OBJECTIVE_PLACE_ORGANS);
@@ -336,36 +289,22 @@ public final class InfestedState {
 
     public int getPlacedOrganCount() {
         ensureCollections();
-        return (int) doorOrgans.values().stream()
-            .filter(DoorOrganState::isFilled)
+        return (int) organPlacements.values().stream()
+            .filter(OrganPlacementState::isPlaced)
             .count();
+    }
+
+    public boolean isOrganPlaced(OrganType organType) {
+        ensureCollections();
+        return organType != null
+            && organPlacements.containsKey(organType)
+            && organPlacements.get(organType).isPlaced();
     }
 
     public boolean allOrgansPlaced() {
         ensureCollections();
         return OrganType.requiredOrgans().stream()
-            .allMatch(organType -> doorOrgans.containsKey(organType) && doorOrgans.get(organType).isFilled());
-    }
-
-    public List<DoorClosureState> claimNextDoorClosureBatch(int count) {
-        ensureCollections();
-
-        List<DoorClosureState> claimed = new ArrayList<>();
-
-        for (DoorClosureState doorClosureState : doorClosures.values()) {
-            if (claimed.size() >= count) {
-                break;
-            }
-
-            if (doorClosureState.isBlocked()) {
-                continue;
-            }
-
-            doorClosureState.markBlocked();
-            claimed.add(doorClosureState);
-        }
-
-        return claimed;
+            .allMatch(organType -> organPlacements.containsKey(organType) && organPlacements.get(organType).isPlaced());
     }
 
     public void markThreatSpawned(String threatId, UUID entityUuid) {
@@ -455,7 +394,7 @@ public final class InfestedState {
 
     private static Map<String, BodyState> createBodies(UUID sessionId) {
         Random random = deterministicRandom(sessionId, 202L);
-        List<OrganType> assignedOrgans = new ArrayList<>();
+        List<OrganType> assignedOrgans = new ArrayList<>(OrganType.requiredOrgans());
         List<Integer> organSlots = new ArrayList<>();
 
         for (int index = 0; index < InfestedArena.CORPSE_POSITIONS.size(); index++) {
@@ -463,7 +402,6 @@ public final class InfestedState {
         }
 
         Collections.shuffle(organSlots, random);
-        assignedOrgans.addAll(OrganType.requiredOrgans());
         Collections.shuffle(assignedOrgans, random);
 
         Map<Integer, OrganType> organBySlot = new LinkedHashMap<>();
@@ -490,20 +428,11 @@ public final class InfestedState {
         return created;
     }
 
-    private static Map<String, DoorClosureState> createDoorClosures(UUID sessionId) {
-        Random random = deterministicRandom(sessionId, 303L);
-        List<Vector3i> selectedDoorPositions = new ArrayList<>();
+    private static Map<OrganType, OrganPlacementState> createOrganPlacements() {
+        Map<OrganType, OrganPlacementState> created = new EnumMap<>(OrganType.class);
 
-        for (List<Vector3i> group : InfestedArena.DOOR_CLOSURE_GROUPS) {
-            selectedDoorPositions.add(group.get(random.nextInt(group.size())));
-        }
-
-        Collections.shuffle(selectedDoorPositions, random);
-        Map<String, DoorClosureState> created = new LinkedHashMap<>();
-
-        for (int index = 0; index < selectedDoorPositions.size(); index++) {
-            String closureId = InfestedArena.doorClosureId(index);
-            created.put(closureId, new DoorClosureState(closureId, selectedDoorPositions.get(index)));
+        for (OrganType organType : OrganType.requiredOrgans()) {
+            created.put(organType, new OrganPlacementState(organType));
         }
 
         return created;
@@ -572,13 +501,17 @@ public final class InfestedState {
             && position.z() == target.z();
     }
 
+    private static boolean isNearContainer(Vector3ic position, Vector3ic target) {
+        return position != null
+            && target != null
+            && Math.abs(position.x() - target.x()) <= 1
+            && Math.abs(position.y() - target.y()) <= 1
+            && Math.abs(position.z() - target.z()) <= 1;
+    }
+
     private void ensureCollections() {
         if (currentObjectiveKey == null || currentObjectiveKey.isBlank()) {
             currentObjectiveKey = OBJECTIVE_FIND_ACCESS_CARD;
-        }
-
-        if (requiredOrgans == null) {
-            requiredOrgans = List.copyOf(OrganType.requiredOrgans());
         }
 
         if (containers == null) {
@@ -589,12 +522,12 @@ public final class InfestedState {
             bodies = new LinkedHashMap<>();
         }
 
-        if (!(doorOrgans instanceof EnumMap)) {
-            doorOrgans = new EnumMap<>(doorOrgans == null ? Map.of() : doorOrgans);
+        if (!(organPlacements instanceof EnumMap)) {
+            organPlacements = new EnumMap<>(organPlacements == null ? Map.of() : organPlacements);
         }
 
-        if (doorClosures == null) {
-            doorClosures = new LinkedHashMap<>();
+        for (OrganType organType : OrganType.requiredOrgans()) {
+            organPlacements.putIfAbsent(organType, new OrganPlacementState(organType));
         }
 
         if (threatSpawns == null) {

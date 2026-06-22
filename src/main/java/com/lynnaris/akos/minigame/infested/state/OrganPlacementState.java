@@ -2,17 +2,17 @@ package com.lynnaris.akos.minigame.infested.state;
 
 import java.util.UUID;
 
-public final class DoorOrganState {
+public final class OrganPlacementState {
 
     private OrganType organType;
-    private boolean filled;
+    private boolean placed;
     private UUID placedBy;
     private Long placedAtActiveSecond;
 
-    private DoorOrganState() {
+    private OrganPlacementState() {
     }
 
-    public DoorOrganState(OrganType organType) {
+    public OrganPlacementState(OrganType organType) {
         this.organType = organType;
     }
 
@@ -20,8 +20,8 @@ public final class DoorOrganState {
         return organType;
     }
 
-    public boolean isFilled() {
-        return filled;
+    public boolean isPlaced() {
+        return placed;
     }
 
     public UUID getPlacedBy() {
@@ -32,12 +32,12 @@ public final class DoorOrganState {
         return placedAtActiveSecond;
     }
 
-    public void fill(UUID playerId, long activeSecond) {
-        if (filled) {
+    public void place(UUID playerId, long activeSecond) {
+        if (placed) {
             return;
         }
 
-        filled = true;
+        placed = true;
         placedBy = playerId;
         placedAtActiveSecond = activeSecond;
     }

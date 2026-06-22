@@ -15,13 +15,7 @@ public final class GameBlockUtil {
     public static BlockType requirePlaceableBlockType(String blockItemId) {
         Item blockItem = requireBlockItem(blockItemId);
         String resolvedBlockId = blockItem.getBlockId();
-        BlockType blockType = resolvedBlockId == null ? null : BlockType.getAssetMap().getAsset(resolvedBlockId);
-
-        if (blockType == null || blockType.isUnknown()) {
-            throw new SessionValidationException("Block '" + blockItemId + "' is required.");
-        }
-
-        return blockType;
+        return requireBlockTypeById(resolvedBlockId, blockItemId);
     }
 
     public static Item requireBlockItem(String blockItemId) {
@@ -40,11 +34,72 @@ public final class GameBlockUtil {
 
     public static BlockType requireBlockStateVariant(String blockItemId, String stateId) {
         BlockType blockType = requirePlaceableBlockType(blockItemId);
+        return requireBlockStateVariant(blockType, blockItemId, stateId);
+    }
+
+    public static BlockType requireBlockStateVariant(BlockType blockType, String labelId, String stateId) {
+        return requireBlockStateVariantInternal(blockType, labelId, stateId);
+    }
+
+    public static BlockType requirePlacedBlockType(World world, Vector3ic position, String label) {
+        BlockType blockType = world.getBlockType(new Vector3i(position));
+
+        if (blockType == null || blockType.isUnknown()) {
+            throw new SessionValidationException(label + " is required at " + position + ".");
+        }
+
+        return blockType;
+    }
+
+    public static BlockType requireBlockTypeById(String blockId) {
+        return requireBlockTypeById(blockId, blockId);
+    }
+
+    public static BlockType requireBlockStateVariantByBlockId(String blockId, String stateId) {
+        BlockType blockType = requireBlockTypeById(blockId);
+        return requireBlockStateVariant(blockType, blockId, stateId);
+    }
+
+    public static void setPlacedBlockStateByBlockId(
+        World world,
+        Vector3ic position,
+        String blockId,
+        String stateId,
+        String label
+    ) {
+        BlockType baseBlockType = requireBlockTypeById(blockId);
+        requireBlockStateVariant(baseBlockType, blockId, stateId);
+        world.setBlock(position.x(), position.y(), position.z(), baseBlockType.getId());
+        world.setBlockInteractionState(new Vector3i(position), baseBlockType, stateId);
+    }
+
+    public static void setPlacedBlockStateFromWorld(
+        World world,
+        Vector3ic position,
+        String stateId,
+        String label
+    ) {
+        BlockType placedBlockType = requirePlacedBlockType(world, position, label);
+        requireBlockStateVariant(placedBlockType, label, stateId);
+        world.setBlockInteractionState(new Vector3i(position), placedBlockType, stateId);
+    }
+
+    private static BlockType requireBlockTypeById(String blockId, String labelId) {
+        BlockType blockType = blockId == null ? null : BlockType.getAssetMap().getAsset(blockId);
+
+        if (blockType == null || blockType.isUnknown()) {
+            throw new SessionValidationException("Block '" + labelId + "' is required.");
+        }
+
+        return blockType;
+    }
+
+    private static BlockType requireBlockStateVariantInternal(BlockType blockType, String labelId, String stateId) {
         BlockType stateVariant = blockType.getBlockForState(stateId);
 
         if (stateVariant == null || stateVariant.isUnknown()) {
             throw new SessionValidationException(
-                "Block '" + blockItemId + "' must expose state '" + stateId + "'."
+                "Block '" + labelId + "' must expose state '" + stateId + "'."
             );
         }
 
@@ -63,7 +118,7 @@ public final class GameBlockUtil {
         String label
     ) {
         BlockType baseBlockType = requirePlaceableBlockType(blockItemId);
-        requireBlockStateVariant(blockItemId, stateId);
+        requireBlockStateVariantInternal(baseBlockType, blockItemId, stateId);
         world.setBlock(position.x(), position.y(), position.z(), baseBlockType.getId());
         world.setBlockInteractionState(new Vector3i(position), baseBlockType, stateId);
     }

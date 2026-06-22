@@ -1,5 +1,6 @@
 package com.lynnaris.akos.minigame.infested.trigger;
 
+import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.lynnaris.akos.game.GameLifecycleState;
 import com.lynnaris.akos.game.GameManager;
@@ -20,6 +21,8 @@ import java.util.UUID;
 public final class InfestedTriggerApi {
 
     private static final Object LOCK = new Object();
+    private static final String ZONE_TWO_ACCESS_REJECTION =
+        "You need the key. Search the boxes and lockers.";
     private static final Map<UUID, PlayerRef> QUEUED_PLAYERS = new LinkedHashMap<>();
     private static int runtimeTargetPlayerCount = 1;
 
@@ -99,6 +102,29 @@ public final class InfestedTriggerApi {
     }
 
     public static void enterZoneTwo(PlayerRef playerRef) {
+        if (playerRef == null || GameManager.getCurrentState() != GameLifecycleState.RUNNING) {
+            return;
+        }
+
+        GameSession session = GameManager.getCurrentSession().orElse(null);
+
+        if (session == null || !InfestedMinigame.ID.equals(session.getMinigameId())) {
+            return;
+        }
+
+        PlayerSessionState playerState = session.findPlayer(playerRef.getUuid()).orElse(null);
+
+        if (playerState == null || !playerState.isAlive()) {
+            return;
+        }
+
+        InfestedState state = InfestedState.load(session);
+
+        if (!state.isAccessCardAcquired()) {
+            playerRef.sendMessage(Message.raw(ZONE_TWO_ACCESS_REJECTION));
+            return;
+        }
+
         setActivePresence(playerRef, true, ActivePresenceZone.ZONE_TWO);
     }
 
@@ -107,16 +133,22 @@ public final class InfestedTriggerApi {
     }
 
     public static void enterFinal(PlayerRef playerRef) {
-        setActivePresence(playerRef, true, ActivePresenceZone.FINAL);
+        // Completion now happens on the final organ feed instead of an exit trigger.
     }
 
     public static void leaveFinal(PlayerRef playerRef) {
-        setActivePresence(playerRef, false, ActivePresenceZone.FINAL);
+        // Completion now happens on the final organ feed instead of an exit trigger.
     }
 
     public static void clearQueue() {
         synchronized (LOCK) {
             QUEUED_PLAYERS.clear();
+        }
+    }
+
+    public static List<PlayerRef> getQueuedPlayers() {
+        synchronized (LOCK) {
+            return List.copyOf(QUEUED_PLAYERS.values());
         }
     }
 
