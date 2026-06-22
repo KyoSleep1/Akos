@@ -1,5 +1,6 @@
 package com.lynnaris.akos.listener;
 
+import com.hypixel.hytale.logger.HytaleLogger;
 import com.hypixel.hytale.math.vector.Rotation3f;
 import com.hypixel.hytale.math.vector.Transform;
 import com.hypixel.hytale.server.core.Message;
@@ -10,14 +11,17 @@ import com.hypixel.hytale.server.core.event.events.player.PlayerSetupConnectEven
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.lynnaris.akos.AkosPlugin;
 import com.lynnaris.akos.game.GameManager;
-import com.lynnaris.akos.game.util.player.GamePlayerUtil;
+import com.lynnaris.akos.game.exception.SessionValidationException;
 import com.lynnaris.akos.game.player.PlayerRecoveryState;
+import com.lynnaris.akos.game.util.player.GamePlayerUtil;
 import com.lynnaris.akos.minigame.infested.hud.InfestedObjectiveHudService;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.logging.Level;
 
 public final class PlayerSessionListener {
 
+  private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
   private static final String PLAYER_MODEL_ASSET_ID = "Robot";
 
   private PlayerSessionListener() {
@@ -48,15 +52,23 @@ public final class PlayerSessionListener {
   }
 
   private static void onPlayerReady(PlayerReadyEvent event) {
-    if (event.getPlayerRef() == null || !event.getPlayerRef().isValid()) {
+    if (!event.getPlayerRef().isValid()) {
       return;
     }
 
-    GamePlayerUtil.setPlayerModel(
-        event.getPlayerRef().getStore(),
-        event.getPlayerRef(),
-        PLAYER_MODEL_ASSET_ID
-    );
+    try {
+      GamePlayerUtil.setPlayerModel(
+          event.getPlayerRef().getStore(),
+          event.getPlayerRef(),
+          PLAYER_MODEL_ASSET_ID
+      );
+    } catch (SessionValidationException exception) {
+      LOGGER.at(Level.WARNING).log(
+          "AKOS could not apply player model '" + PLAYER_MODEL_ASSET_ID + "'. Continuing without it.",
+          exception
+      );
+    }
+
     InfestedObjectiveHudService.showLobbyHud(event.getPlayerRef().getStore(), event.getPlayerRef());
   }
 

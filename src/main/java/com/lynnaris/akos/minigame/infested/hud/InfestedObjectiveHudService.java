@@ -4,7 +4,6 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
-import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.lynnaris.akos.game.GameManager;
 import com.lynnaris.akos.game.GameSession;
@@ -14,8 +13,10 @@ import com.lynnaris.akos.game.player.PlayerSessionState;
 import com.lynnaris.akos.game.util.player.GamePlayerUtil;
 import com.lynnaris.akos.minigame.infested.InfestedMinigame;
 import com.lynnaris.akos.minigame.infested.state.InfestedState;
+import com.lynnaris.akos.minigame.infested.trigger.InfestedTriggerApi;
 import java.time.Duration;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,15 +29,19 @@ public final class InfestedObjectiveHudService {
     }
 
     public static void showOrUpdateSessionHud(GameSession session, InfestedState state) {
-        String text = buildSessionText(state, session.getAccumulatedActiveTime());
+        String objectiveText = objectiveText(state.getCurrentObjectiveKey());
+        String detailText = "Elapsed: " + formatDuration(session.getAccumulatedActiveTime());
+        List<InfestedObjectiveHud.PlayerHudLine> playerLines = buildPlayerLines(session);
         GamePlayerUtil.forRegisteredPlayer(session, (playerRef, store, playerRefComponent) ->
-            showOrUpdate(playerRef, store, playerRefComponent, text));
+            showOrUpdate(playerRef, store, playerRefComponent, objectiveText, detailText, playerLines));
     }
 
     public static void showLobbyHudForSessionPlayers(GameSession session, Duration previousTime) {
-        String text = buildLobbyText(previousTime);
+        String objectiveText = "Objective: Go to the elevator zone";
+        String detailText = "Previous time: " + formatDuration(previousTime);
+        List<InfestedObjectiveHud.PlayerHudLine> playerLines = buildPlayerLines(session);
         GamePlayerUtil.forRegisteredPlayer(session, (playerRef, store, playerRefComponent) ->
-            showOrUpdate(playerRef, store, playerRefComponent, text));
+            showOrUpdate(playerRef, store, playerRefComponent, objectiveText, detailText, playerLines));
     }
 
     public static void showLobbyHud(Store<EntityStore> store, Ref<EntityStore> playerRefComponent) {
@@ -58,7 +63,14 @@ public final class InfestedObjectiveHudService {
             return;
         }
 
-        showOrUpdate(playerRef, store, playerRefComponent, buildLobbyText(previousInfestedTime(playerRef.getUuid())));
+        showOrUpdate(
+            playerRef,
+            store,
+            playerRefComponent,
+            "Objective: Go to the elevator zone",
+            "Previous time: " + formatDuration(previousInfestedTime(playerRef.getUuid())),
+            buildLobbyPlayerLines(playerRef.getUuid())
+        );
     }
 
     public static void removeSessionHud(GameSession session) {
@@ -96,7 +108,9 @@ public final class InfestedObjectiveHudService {
         PlayerRef playerRef,
         Store<EntityStore> store,
         Ref<EntityStore> playerRefComponent,
-        String text
+        String objectiveText,
+        String detailText,
+        List<InfestedObjectiveHud.PlayerHudLine> playerLines
     ) {
         Player player = store.getComponent(playerRefComponent, Player.getComponentType());
 
@@ -107,13 +121,13 @@ public final class InfestedObjectiveHudService {
         InfestedObjectiveHud existingHud = existingHud(player);
 
         if (existingHud != null) {
-            existingHud.updateText(text);
+            existingHud.update(objectiveText, detailText, playerLines);
             return;
         }
 
-        player.getHudManager().addCustomHud(
+      player.getHudManager().addCustomHud(
             playerRef,
-            new InfestedObjectiveHud(playerRef, HUD_KEY, HUD_Z_ORDER, text)
+            new InfestedObjectiveHud(playerRef, HUD_KEY, HUD_Z_ORDER, objectiveText, detailText, playerLines)
         );
     }
 
@@ -122,15 +136,36 @@ public final class InfestedObjectiveHudService {
         return hud instanceof InfestedObjectiveHud infestedHud ? infestedHud : null;
     }
 
-    private static String buildSessionText(InfestedState state, Duration elapsedTime) {
-        return "Objective: Escape from the ship"
-            + "\n" + objectiveText(state.getCurrentObjectiveKey())
-            + "\nElapsed: " + formatDuration(elapsedTime);
+    private static List<InfestedObjectiveHud.PlayerHudLine> buildPlayerLines(GameSession session) {
+        return session.getRegisteredPlayers().stream()
+            .map(InfestedObjectiveHudService::playerLine)
+            .toList();
     }
 
-    private static String buildLobbyText(Duration previousTime) {
-        return "Objective: Escape from the ship"
-            + "\nPrevious time: " + formatDuration(previousTime);
+    private static List<InfestedObjectiveHud.PlayerHudLine> buildLobbyPlayerLines(UUID currentPlayerId) {
+        List<InfestedObjectiveHud.PlayerHudLine> queuedPlayers = InfestedTriggerApi.getQueuedPlayers().stream()
+            .map(playerRef -> new InfestedObjectiveHud.PlayerHudLine(
+                playerRef.getUsername() + " - Queued",
+                playerRef.getUuid().equals(currentPlayerId) ? "#ffdb00" : "#eaeaea"
+            ))
+            .toList();
+
+        if (!queuedPlayers.isEmpty()) {
+            return queuedPlayers;
+        }
+
+        return List.of(new InfestedObjectiveHud.PlayerHudLine("No players queued", "#eaeaea"));
+    }
+
+    private static InfestedObjectiveHud.PlayerHudLine playerLine(PlayerSessionState playerState) {
+        String color = playerState.isDisconnected()
+            ? "#93a0aa"
+            : playerState.isDead() ? "#ff6262" : "#78f29a";
+        String status = playerState.isDisconnected()
+            ? "Disconnected"
+            : playerState.isDead() ? "Dead" : "Alive";
+
+        return new InfestedObjectiveHud.PlayerHudLine(playerState.getPlayerName() + " - " + status, color);
     }
 
     private static Duration previousInfestedTime(UUID playerId) {

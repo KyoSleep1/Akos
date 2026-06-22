@@ -1,0 +1,94 @@
+@TitleStyle = (
+  FontName: "Secondary",
+  FontSize: 18,
+  HorizontalAlignment: Center,
+  TextColor: #eaeaea
+);
+
+@ObjectiveStyle = (
+  FontSize: 15,
+  TextColor: #ffdb00
+);
+
+@DetailStyle = (
+  FontSize: 14,
+  TextColor: #eaeaea
+);
+
+@PlayerStyle = (
+  FontSize: 14,
+  TextColor: #eaeaea
+);
+
+Group {
+  Anchor: (Top: 42, Right: 28, Width: 380, Height: 176);
+  Background: #6d6d6d(0.96);
+  LayoutMode: Top;
+  Padding: (Full: 0);
+
+  Group {
+    Anchor: (Height: 40);
+    Background: "InfestedHudTop.png";
+    Padding: (Horizontal: 12, Vertical: 7);
+  }
+
+  Group {
+    Anchor: (Height: 2);
+    Background: #1a1a1a;
+  }
+
+  Group {
+    Anchor: (Height: 116);
+    Padding: (Left: 14, Right: 14, Top: 8, Bottom: 6);
+    Background: #1a1a1a(0.88);
+    LayoutMode: Top;
+
+    Label #objective {
+      Anchor: (Height: 20);
+      Text: "Loading objective...";
+      Style: @ObjectiveStyle;
+    }
+
+    Label #detail {
+      Anchor: (Height: 18);
+      Text: "Loading details...";
+      Style: @DetailStyle;
+    }
+
+    Group {
+      Anchor: (Height: 4);
+    }
+
+    Label #player0 {
+      Anchor: (Height: 16);
+      Text: "";
+      Style: @PlayerStyle;
+    }
+
+    Label #player1 {
+      Anchor: (Height: 16);
+      Visible: false;
+      Text: "";
+      Style: @PlayerStyle;
+    }
+
+    Label #player2 {
+      Anchor: (Height: 16);
+      Visible: false;
+      Text: "";
+      Style: @PlayerStyle;
+    }
+
+    Label #player3 {
+      Anchor: (Height: 16);
+      Visible: false;
+      Text: "";
+      Style: @PlayerStyle;
+    }
+  }
+
+  Group {
+    Anchor: (Height: 16);
+    Background: "InfestedHudBottom.png";
+  }
+}
