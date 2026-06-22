@@ -113,7 +113,7 @@ public final class InfestedBlockUtil {
         );
     }
 
-    private static BlockType requireCorpsePoseStateVariant(String blockItemId, int poseNumber) {
+    private static void requireCorpsePoseStateVariant(String blockItemId, int poseNumber) {
         String stateId = InfestedAssets.corpseAnimationId(poseNumber);
         BlockType stateVariant = GameBlockUtil.requireBlockStateVariant(blockItemId, stateId);
         String customModelAnimation = stateVariant.getCustomModelAnimation();
@@ -123,7 +123,5 @@ public final class InfestedBlockUtil {
                 "Corpse block '" + blockItemId + "' state '" + stateId + "' must set a customModelAnimation."
             );
         }
-
-        return stateVariant;
     }
 }

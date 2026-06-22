@@ -623,14 +623,13 @@ public final class InfestedSystem {
         container.replaceAll((_, itemStack) -> isInfestedItem(itemStack) ? ItemStack.EMPTY : itemStack);
     }
 
-    private static boolean giveItem(
+    private static void giveItem(
         PlayerRef playerRef,
         Store<EntityStore> store,
         Ref<EntityStore> playerRefComponent,
         String itemId
     ) {
         ItemStackTransaction transaction = Player.giveItem(new ItemStack(itemId, 1), playerRefComponent, store);
-        return transaction.succeeded();
     }
 
     private static void applyJumpBlock(

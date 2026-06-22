@@ -28,7 +28,8 @@ public final class InfestedTriggerApi {
 
     public static void setRuntimeTargetPlayerCount(int playerCount) {
         synchronized (LOCK) {
-            runtimeTargetPlayerCount = Math.max(TeamSession.MIN_PLAYERS, Math.min(TeamSession.MAX_PLAYERS, playerCount));
+            runtimeTargetPlayerCount = Math.clamp(playerCount, TeamSession.MIN_PLAYERS,
+                TeamSession.MAX_PLAYERS);
             trimQueueIfNeeded();
             tryStartQueuedPlayers();
         }
