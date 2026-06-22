@@ -2,865 +2,823 @@
 
 ## Goal
 
-Build a reusable minigame framework for AKOS that allows the project to run one active game session at a time, while keeping game-specific logic self-contained and driven through a central `GameManager`.
-
-The first implementation pass should focus on the framework only, not on fully building every minigame.
-
-Reference: CONCEPT.MD
-
-## Confirmed Decisions
-
-- Only one game can be active at a time.
-- `GameManager.start(gameId)` must fail if a game is already starting, running, stopping, or otherwise not fully finished.
-- Lifecycle states are required for HUD and flow control.
-- Games support `1` to `4` players.
-- Starting a game with more than `4` players must fail.
-- Only the players registered at the start of the session may participate in that session.
-- Players outside the registered session roster must be rejected from joining and disconnected with a clear reason such as "match full" or "match already in progress".
-- Disconnecting players should be represented by a persistent fake body / proxy state in the world.
-- Rejoining players should be resynced into their saved session state instead of being treated as new participants.
-- Time tracking must count only active gameplay, not transitions, setup, cinematics, or intermissions.
-- Time tracking is stored per team/session. Solo play is treated as a one-player team.
-- Previous match history must remain available after a session ends.
-- Rankings must be classified by team-size category: `1`, `2`, `3`, and `4` players.
-- Persistence must save full session state, including entities, world-related state, timers, and minigame-specific data.
-- A crashed or restarted server should be able to restore the active session from saved state.
-- Persistence must use a provider abstraction with `JSON` and `MySQL` implementations.
-- Default persistence provider should be `JSON`.
-- Minigames should be registered in code.
-- Shared rules belong in the framework, while minigame-specific behavior stays inside each self-contained game class.
-- Admin/debug tooling is required for resetting, recovering, and inspecting game state.
-
-## Framework Shape
-
-### Core Principles
-
-1. `GameManager` is the orchestration entrypoint.
-2. Each minigame owns its own logic and internal rules.
-3. Shared behavior belongs in reusable framework classes and utilities.
-4. Session state must be recoverable after disconnects and server restarts.
-5. Framework code should be strict about lifecycle correctness and player registration.
-
-### Main Responsibilities
-
-#### `GameManager`
-
-Responsible for:
-
-- Starting and stopping minigames.
-- Enforcing that only one session exists at a time.
-- Enforcing lifecycle transitions.
-- Enforcing the `1` to `4` player limit.
-- Creating and restoring the active `GameSession`.
-- Routing join/leave/reconnect flow to the active session.
-- Coordinating persistence saves and recovery.
-- Throwing clear exceptions or returning explicit failure results on invalid operations.
+Build the jam-scope version of AKOS as a single multiplayer horror escape game.
 
-Suggested public API:
+Game id:
 
-- `GameManager.start(gameId)`
-- `GameManager.stop()`
-- `GameManager.getCurrentSession()`
-- `GameManager.getCurrentState()`
-- `GameManager.isRunning()`
-- `GameManager.restoreActiveSession()`
-
-#### `GameLifecycleState`
+- `infested`
 
-Initial lifecycle set:
+High-level flow:
 
-- `IDLE`
-- `WAITING`
-- `STARTING`
-- `RUNNING`
-- `STOPPING`
-- `FINISHED`
-- `RESTORING`
-
-These states should drive:
+1. Players wait in the Hytale-configured lobby spawn.
+2. A trigger-volume queue collects eligible players.
+3. When the queue contains the runtime target player count, the normal AKOS lifecycle starts.
+4. Registered players are teleported to warp `first`.
+5. A title overlay appears with `Escape from the Ship`.
+6. Players find an `Access_Card` in a randomly chosen locker or chest.
+7. A card door at `(240, 59, 202)` opens only when a player interacts with it while holding `Access_Card`.
+8. A second trigger-volume queue waits for all alive registered players to gather, then teleports them to warp `second`.
+9. Zone 2 spawns a second set of living corpses.
+10. Players search bodies by interaction only, without knife, punching, or flesh filler loot.
+11. Bodies may contain required organs or nothing useful.
+12. Players place organs into the Visceral Door.
+13. The Visceral Door at `(258, 61, 61)` changes visual state as organs are placed.
+14. Placing organs increases difficulty by closing selected doors.
+15. The session completes through trigger-volume tooling after the final objective is solved.
 
-- HUD visibility and text
-- command availability
-- save/resume behavior
-- timer activation rules
+Reference: `CONCEPT.MD`
 
-#### `AbstractMinigame`
+## Scope Rules
 
-Each minigame should extend a shared base class, likely `AbstractMinigame`, with hooks such as:
+### Keep
 
-- `onRegister()`
-- `onSessionCreate()`
-- `onStart()`
-- `onStop()`
-- `onRestore()`
-- `onTick()`
-- `onPlayerDisconnect()`
-- `onPlayerReconnect()`
-- `onPlayerDeath()`
-- `onSessionComplete()`
+- Existing `GameManager`, `GameSession`, lifecycle, recovery, storage, match history, ranking, and debug systems.
+- Existing utility classes where possible.
+- Existing trigger/progression pattern.
+- Existing active-time tracking.
+- Existing multiplayer registration model for 1 to 4 players.
+- Existing Hytale lobby spawn. AKOS must not set or override lobby spawn.
+- Existing Hytale world spawn for dead players. When a player dies, they return to the Hytale-configured spawn.
+- Lobby HUD support. While players are in the lobby, the HUD should show their previous run time on the last line.
 
-This base should support future expansion without breaking all minigames.
+### Cut Or Replace
 
-#### `GameSession`
+- No separate six-minigame anthology.
+- No knife requirement for body searching.
+- No punching/right-click cut loop for bodies.
+- No `Flesh` filler reward.
+- No time-remaining objective.
+- No Hytale title spam for ordinary feedback.
+- No spawning or configuring the lobby spawn point.
 
-Represents the single active run of a minigame and should contain:
+## Player Restrictions
 
-- session id
-- minigame id
-- lifecycle state
-- registered team members
-- current alive/dead/disconnected state per player
-- timer data
-- scoreboard/HUD state
-- saved minigame-specific state
-- spawned entities and tracked proxies
-- arena/world snapshot references
+### Jump Blocking
 
-#### `TeamSession`
+- Players must not be able to jump during active gameplay.
+- Running is allowed.
+- Movement systems should not slow players unless a later mechanic explicitly asks for it.
+- Jump blocking applies only to registered active players.
+- Jump blocking should apply through the smallest reliable Hytale movement/input hook available.
 
-Even in solo mode, the framework should treat the run as a team session to simplify:
+Implementation notes:
 
-- timing
-- win/loss evaluation
-- persistence
-- reconnect handling
+- Add a player movement/jump guard system if Hytale exposes a jump or movement event.
+- If there is no direct jump event, use the closest available player capability/status API.
+- Keep this isolated from sprint/running logic.
+- Do not block jump for queued, lobby, dead, or non-participating players.
 
-#### `PlayerSessionState`
+## Lobby And Queue Flow
 
-Should track:
+### Lobby Spawn
 
-- unique player identity
-- whether the player is registered for the current session
-- online/offline state
-- alive/dead state
-- reconnect eligibility
-- restored inventory/loadout state
-- position or spawn restoration data
-- fake-body/proxy entity reference
+- Players spawn in the lobby through the already configured Hytale spawn.
+- AKOS does not set, create, or modify the lobby spawn.
+- Dead players return to that Hytale-configured spawn.
+- While in the lobby, the HUD last line should display the player's previous time.
 
-## Persistence Design
+### Start Queue Trigger
 
-### Provider Abstraction
+There will be a trigger volume in the lobby zone that queues players for the game.
 
-Create a storage contract, for example:
+Behavior:
 
-- `StorageProvider`
-- `JsonStorageProvider`
-- `MySqlStorageProvider`
+- Players entering the queue trigger are marked as queued.
+- The intended group size is provided by a runtime variable.
+- The game must not start until the queued player count matches that runtime target count.
+- The runtime target count must be validated against the supported `1` to `4` player range.
+- Once the queue is complete, the queued players become the registered players for the session.
+- The normal `GameManager` lifecycle starts after the queue is complete.
+- Registered players are teleported to warp `first`.
+- After teleporting, show a title overlay for the main objective.
 
-The selected provider should come from config.
+Important death rule:
 
-### Data To Persist
+- If a registered player dies and returns to lobby spawn, they cannot use the queue trigger to re-enter the active game.
+- Dead registered players must wait until the active game finishes.
+- Non-registered players must not be added to an already running session.
 
-Persist at minimum:
+Implementation notes:
 
-- active session metadata
-- lifecycle state
-- registered players
-- per-player alive/disconnected state
-- game clock and accumulated active time
-- minigame-specific state blob
-- tracked entities and their serialized state
-- arena/object state needed for restoration
-- fake body/proxy state
+- Add a queue/progression API for trigger volume tooling instead of putting lifecycle logic inside the trigger.
+- Queue state must clear when the game starts, fails, completes, or is reset.
+- Queue state should not be persisted as active game state unless needed for crash recovery before the game starts.
 
-### Save Strategy
+### Zone 1 To Zone 2 Trigger
 
-The framework should support:
+After the access-card door opens, a trigger volume lets players advance to zone 2.
 
-- save on game start
-- save on important lifecycle transitions
-- save on disconnect/reconnect/death
-- periodic autosave while running
-- save before shutdown when possible
-- restore on startup if an interrupted session exists
+Behavior:
 
-## Timing Design
+- All alive registered players must be inside the zone 2 transition trigger.
+- When all alive registered players are inside, teleport them to warp `second`.
+- Spawn the zone 2 living corpses after or during the zone 2 transition.
+- Dead registered players do not get teleported back into the game.
 
-The time system should track only active gameplay time.
+## Lifecycle
 
-It should not count:
+### Start
 
-- pre-game waiting
-- intro transitions
-- cinematics
-- intermission between games
-- post-game cleanup
+- Start only through the queue trigger flow unless using debug/admin commands.
+- On session creation, generate deterministic random assignments from `session.getSessionId()`.
+- Store all chosen random results in minigame state.
+- Teleport registered players to warp `first`.
+- Start active-time tracking through the existing lifecycle.
+- Show the approved title overlay.
+- Activate the objective HUD for every registered player.
+- Spawn zone 1 threats based on registered player count.
 
-Recommended tracked values:
+### Death
 
-- current session active time
-- total accumulated team playtime across all sessions
-- run history entries
-- best completion times per minigame
-- rankings grouped by team-size category: `1p`, `2p`, `3p`, `4p`
+- When a registered player dies, mark them dead in session state.
+- Let the player return to the Hytale-configured spawn.
+- Do not teleport dead players back to game warps.
+- Do not let dead registered players re-enter via lobby queue while the active session is running.
+- If all registered players are dead, complete the session as failed.
 
-## Match History and Rankings
+### Win
 
-The framework should keep previous match data available after each run ends.
+- The final win should route through the existing completion API.
+- The final escape trigger id is `final`.
+- The final escape trigger requires all alive registered players to be inside the trigger zone.
+- Match history and rankings should still be written.
+- Notify the final active time through the approved completion notification path.
+- Clear the objective HUD after cleanup.
 
-At minimum, match history should store:
+### Stop Or Reset
 
-- session id
-- minigame id
-- team identity
-- team size category
-- participating players
-- completion result
-- active gameplay time
-- timestamp
+- Remove game items from registered players where appropriate.
+- Reset or restore changed blocks.
+- Despawn or clear tracked living corpses.
+- Clear queue and transition-zone membership.
+- Clear objective HUD.
 
-Rankings should be queryable per minigame and split by category:
+## HUD And Objective API
 
-- solo teams
-- 2-player teams
-- 3-player teams
-- 4-player teams
+### Objective HUD
 
-This makes it possible to compare runs fairly without mixing solo times with full-team runs.
+There will be one global objective HUD active for all registered players.
 
-## Player Disconnect / Reconnect Rules
+Purpose:
 
-When a registered player disconnects during a session:
+- Display current objective information.
+- Display elapsed active time on the last line of the HUD.
+- Avoid using title notifications for ordinary feedback.
 
-- they remain part of the session
-- the framework must keep their state under system control
-- a fake body or proxy entity is created or maintained in-world
-- if the proxy dies, the player is considered dead
-- if the session timer expires before they return, they are considered dead if the game rules require it
-
-When the player rejoins:
-
-- they are not treated as a new participant
-- they are resynced from saved session state
-- control returns to them if they are still alive and eligible
-- the proxy should be removed or merged cleanly
-
-New players who were not registered at session start must not join the active session.
-
-If they attempt to join:
-
-- they should be rejected immediately
-- they should receive a clear disconnect reason
-- the reason should distinguish between "match full" and "match already started / you are not part of this session" if needed
-
-## Commands and Debug Tooling
-
-Create AKOS commands early so the framework is testable.
-
-### Player/Admin Commands
-
-- `/game start <id>`
-- `/game stop`
-- `/game status`
-- `/game reload`
-
-### Debug Commands
-
-- `/akos debug reset-session`
-- `/akos debug reset-world`
-- `/akos debug save-now`
-- `/akos debug restore`
-- `/akos debug list-games`
-- `/akos debug inspect-session`
-- `/akos debug register-save-target`
-
-Debug commands should make it possible to recover from bad states without requiring code changes.
-
-## Suggested Package Direction
-
-Suggested initial structure:
+Simple API shape:
 
 ```text
-com.lynnaris.akos
-  |- game
-  |   |- GameManager
-  |   |- GameSession
-  |   |- GameLifecycleState
-  |   |- registry
-  |   |- timer
-  |   |- team
-  |   |- player
-  |   |- persistence
-  |   |- exception
-  |   |- debug
-  |   \- util
-  |- minigame
-  |   |- AbstractMinigame
-  |   |- MinigameDefinition
-  |   \- impl
-  |- command
-  |- listener
-  \- config
+ObjectiveHudApi
+  setObjective(objectiveKey)
+  clearObjective()
+  showForSession(session)
+  hideForSession(session)
+  refresh(session)
 ```
 
-## Minigame Fit Notes
+Rules:
 
-The framework must be able to support:
+- Objective is global for the whole team.
+- Objective text must come from an approved text table.
+- Objective changes should save or be reconstructable from persisted game state.
+- The active-time tracker is the source of truth for the displayed timer.
+- The timer counts up as elapsed active session time.
+- The elapsed time must always be rendered as the last line of the HUD.
+- In the lobby, the HUD last line shows the player's previous run time instead of active elapsed time.
+- The timer stops when the game is finished or when all registered players die.
+- No time-remaining display.
 
-- objective-based games
-- elimination-based games
-- survival timers
-- extraction/escape outcomes
-- shared team progression
-- per-minigame entity tracking
-- per-minigame arena state
+### Objective Events
 
-This matches the current concept list:
+Objective keys to support:
 
-- `Visceral Key`
-- `Mechanical Blackout`
-- `Trap Visor`
-- `Protect the Door`
-- `Stealth`
-- `Escape`
+- `escape_from_ship`
+- `find_access_card`
+- `open_access_door`
+- `reach_zone_two`
+- `find_organs`
+- `place_organs`
+- `escape`
 
-These should stay thin at first and consume the framework, not define it.
+Text policy:
 
-## Project Checklist
+- Do not invent player-facing text in implementation.
+- Use only approved strings.
 
-### Phase 1: Core Contracts
+Approved text from the current design:
 
-- [x] Define the high-level package structure.
-- [x] Create `GameLifecycleState`.
-- [x] Create `GameManager` skeleton and lifecycle rules.
-- [x] Create `AbstractMinigame`.
-- [x] Create base exceptions or result types for invalid lifecycle calls.
-- [x] Create a minigame registry contract.
+- Main objective title: `Escape from the Ship`
+- Main objective title subtitle: `Escape as fast as possible`
+- Access-card door rejection: `You need an Access Card to access this zone`.
+- Empty container search result: `You couldn't find anything useful`.
+- Empty body search result: `You couldn't find anything useful`.
+- HUD `escape_from_ship`: `Objective: Escape from the ship`
+- HUD `find_access_card`: `Objective: Find an Access Card`
+- HUD `open_access_door`: `Objective: Open the locked door`
+- HUD `reach_zone_two`: `Objective: Reach the next zone`
+- HUD `find_organs`: `Objective: Find the required organs`
+- HUD `place_organs`: `Feed the Visceral Door with organs`
+- HUD `escape`: `Objective: Reach the escape zone`
+- HUD active timer: `Elapsed: {time}`
+- HUD lobby previous timer: `Previous time: {time}`
+- Completion: `Escaped in {time}`
+- Failure: `Everyone died after {time}`
 
-### Phase 2: Session Model
+## Shared Technical Rules
 
-- [x] Create `GameSession`.
-- [x] Create `TeamSession`.
-- [x] Create `PlayerSessionState`.
-- [x] Add registered-player validation.
-- [x] Add max-player validation for `1` to `4`.
-- [x] Define alive/dead/disconnected state flow.
+- Use existing utilities before adding new lower-level logic.
+- Use `GameBlockUtil` for block changes and validation where applicable.
+- Use `GameItemUtil` for item validation.
+- Use `GameInventoryUtil` for held-item and inventory access.
+- Use `GamePlayerUtil` for registered-player iteration and player messaging.
+- Use `GameTeleportUtil` and `GameWarpUtil` for warp/spawn teleporting.
+- Use `GameWorldUtil` for world lookup.
+- Use `WorldRestoreTarget` or existing tracked state for changed blocks/entities.
+- Store deterministic game data in `GameSession.putMinigameState(...)`.
+- Do not store live Hytale references in persisted state.
+- Save after every objective mutation.
 
-### Phase 3: Timing System
-
-- [x] Create an active-time tracker that only runs during `RUNNING`.
-- [x] Separate active gameplay time from transition time.
-- [x] Store accumulated team/session time.
-- [x] Define run history persistence shape.
-- [x] Define ranking storage grouped by `1p`, `2p`, `3p`, and `4p`.
-
-### Phase 4: Persistence
-
-- [x] Create `StorageProvider`.
-- [x] Implement `JsonStorageProvider`.
-- [x] Define the `MySqlStorageProvider` contract and config path.
-- [x] Add config-based provider selection.
-- [x] Add session save/load support.
-- [x] Add crash recovery bootstrap on plugin start.
-
-### Phase 5: Player Recovery
-
-- [x] Implement disconnect handling.
-- [x] Implement fake body/proxy tracking.
-- [x] Implement reconnect sync flow.
-- [x] Block non-registered players from joining active sessions.
-- [x] Disconnect rejected players with a clear reason.
-- [x] Handle death and timeout outcomes for disconnected players.
-
-### Phase 6: World and Entity State
-
-- [x] Define tracked entity serialization.
-- [x] Define arena/world restoration contracts.
-- [x] Allow minigames to register stateful objects/entities for saving.
-- [x] Restore tracked entities and minigame state after restart.
-
-### Phase 7: Commands and Debugging
-
-- [x] Add `/game start <id>`.
-- [x] Add `/game stop`.
-- [x] Add `/game status`.
-- [x] Add `/game reload`.
-- [x] Add AKOS debug/reset/recovery commands.
-
-### Phase 8: Framework Hardening
-
-- [x] Add logging around lifecycle transitions.
-- [x] Add guardrails against invalid double start/stop.
-- [x] Add validation for restore edge cases.
-- [x] Validate session flow and persistence behavior with build-safe checks for the Hytale mod runtime.
-
-### Phase 9: Match History and Ranking Features
-
-- [x] Save completed match history after each run.
-- [x] Expose ranking queries by minigame and team-size category.
-- [x] Validate that restored sessions do not corrupt history or rankings.
-
-### Phase 10: Game 1 - `Visceral Key`
-
-Concept summary from `CONCEPT.MD`:
-
-- Players spawn in a central spaceship room.
-- A massive flesh-fused door blocks the path forward.
-- Players must find the required organs by cutting open corpses with a knife.
-- Correct organs must be placed into matching cavities in the flesh door.
-- When every required organ is inserted, the door opens; room completion is driven by a trigger volume after the team proceeds.
-- The team has `3` minutes of active gameplay time.
-- If the timer expires, the monster destroys the section and all registered players die.
-
-First playable defaults:
-
-- Game id: `visceral_key`.
-- Spawn warp: `first`.
-- Knife item id: `Knife`.
-- Corpse prefab id/path: `Corpse`.
-- Default corpse loot item id: `Flesh`.
-- Required organ item ids: `Brain`, `Heart`, `Lungs`, `Liver`.
-- Door block id: `Visceral_Door`.
-- Door block position: `(139, 55, -2)`.
-- Door open state: `OpenDoorOut`.
-- Time limit: `180` active seconds.
-- Players: online players currently in `GameMode.Adventure`; creative-mode players are excluded.
-- Corpse count: `51` fixed corpse prefab placements.
-- Corpse loot generation: every run must guarantee exactly one `Brain`, one `Heart`, one `Lungs`, and one `Liver`.
-- Organ corpse assignment: choose four distinct corpse positions randomly at session creation, one per required organ.
-- Non-organ corpse assignment: every remaining corpse yields `Flesh`.
-- Duplicate required organs are not generated.
-- Door-open condition: every required organ has been inserted into the visceral keys door.
-- Completion condition: a trigger volume calls the generic AKOS completion API after players proceed.
-- Failure condition: timeout or every registered player is dead.
-- Failure behavior: actually kill the registered player entities.
-
-Technical reference decisions:
-
-- Use the existing `GameManager`, `GameSession`, `AbstractMinigame`, `MinigameRegistry`, active-time tracking, match history, rankings, player recovery, and persistence systems.
-- Register the minigame in code before `GameManager.init()` so restored `visceral_key` sessions can resolve their saved minigame id.
-- Add a plugin-owned tick service because `GameManager.tick()` already exists, but nothing currently schedules it.
-- Store deterministic minigame state in `GameSession.putMinigameState(...)`; do not store live Hytale refs in persisted state.
-- Use ECS `UseBlockEvent.Pre` for corpse and visceral keys door interactions. `PlayerInteractEvent` exists locally but is documented as deprecated.
-- Use `ItemStack` and `ItemContainer` APIs for organ items, knife items, inventory add/remove, and held-item checks.
-- Use `World.execute(...)` for world/entity mutations.
-- Use `SoundUtil`, `ParticleUtil`, and `EventTitleUtil` for feedback.
-- Use `DeathSystems.OnDeathSystem` or the available death component flow to detect player death.
-- Use `WorldRestoreTarget` or tracked state for every corpse, door, and arena block changed during gameplay.
-- Use named warps as the spawn contract for minigames, based on game order: `first`, `second`, `third`, and so on. For Game 1, the room entry warp is `first`.
-- Returning players to the main lobby should send them to the normal Hytale spawn.
-- Do not create or manage assets in AKOS implementation. Asset ids come from `AkosAssets` and should be consumed as simple ids.
-- Door opening should set the existing door block state to `OpenDoorOut`. Hytale's medium temple door assets expose states such as `CloseDoorIn`, `CloseDoorOut`, `OpenDoorIn`, and `OpenDoorOut`.
-- Completion, transitions, and similar spatial progression events should be triggered by trigger volume tooling, not by the door/object interaction itself.
-- Add a small game-agnostic API so trigger volume tooling can complete or otherwise advance the active minigame without duplicating lifecycle logic.
-- External docs checked: `hytalemodding.dev` interaction reference, events, inventory management, playing sounds, prefabs, and player death event.
-- Documentation references:
-  - https://hytalemodding.dev/en/docs/server/interaction-reference
-  - https://hytalemodding.dev/en/docs/guides/plugin/inventory-management
-  - https://hytalemodding.dev/en/docs/guides/plugin/playing-sounds
-  - https://hytalemodding.dev/en/docs/guides/prefabs
-  - https://hytalemodding.dev/en/docs/guides/plugin/player-death-event
-
-#### Resolved Implementation Decisions
-
-These decisions are locked for the first implementation pass:
-
-- [x] AKOS only validates and uses existing Hytale warps. It does not create or manage warps.
-- [x] Minigame warps are named by game order: `first`, `second`, `third`, and so on.
-- [x] Game 1 uses existing warp `first`.
-- [x] Main lobby return means returning players to the normal Hytale spawn.
-- [x] Corpse placements are fixed absolute coordinates.
-- [x] Corpses are placed by `VisceralKeyMinigame.onStart(...)`.
-- [x] The corpse asset is a prefab from `AkosAssets` with id/path `Corpse`.
-- [x] Asset work is external to AKOS code; AKOS only references ids.
-- [x] Item ids are simple ids: `Knife`, `Brain`, `Heart`, `Lungs`, `Liver`, and `Flesh`.
-- [x] Door id is `Visceral_Door`.
-- [x] Door position is the single block at `(139, 55, -2)`.
-- [x] Door open state is `OpenDoorOut`.
-- [x] Corpse interactions are detected only on the corpse anchor block.
-- [x] Corpse footprint is `1` block.
-- [x] Corpse rotations can be random.
-- [x] Corpse coordinates are in the same world as warp `first`.
-- [x] Corpse loot must always be winnable.
-- [x] Required organs are guaranteed exactly once per run: one `Brain`, one `Heart`, one `Lungs`, and one `Liver`.
-- [x] All non-organ corpses yield `Flesh`.
-- [x] Duplicate required organs are not generated.
-- [x] Organs are real `ItemStack`s, but objective progress is tracked in `VisceralKeyState`; the inventory is not trusted as source of truth.
-- [x] Door interaction removes the held organ item and records that organ as placed in session state.
-- [x] The visceral keys door opens automatically after every required organ has been placed.
-- [x] The visceral keys door does not complete the minigame.
-- [x] Minigame completion is called by trigger volume tooling through a generic AKOS API.
-- [x] Door interaction is only on the block at `(139, 55, -2)`.
-- [x] Timeout/failure should actually kill registered player entities.
-- [x] `/game start visceral_key` should include online players that are in `GameMode.Adventure`; players in `GameMode.Creative` are excluded.
-- [x] Disconnected players who reconnect during an active run return to warp `first`.
-- [x] AKOS game item cleanup runs before a new game starts, before a run starts, and after a run ends.
-- [x] Game item cleanup removes the active minigame's configured item ids; for Game 1 those are `Knife`, `Brain`, `Heart`, `Lungs`, `Liver`, and `Flesh`.
-- [x] Debug commands should be generic across all games, not `visceral_key` specific.
-- [x] Generic debug additions should include `complete`, `fail`, `timeout`, and `set-state`.
-
-Remaining blockers before implementation:
-
-- None for current Phase 10 gameplay behavior.
-
-Useful runtime notes from source/API inspection:
-
-- AKOS currently has no warp/spawn helper layer.
-- Hytale includes `com.hypixel.hytale.builtin.teleport.TeleportPlugin`, `Warp`, and `Teleport`.
-- Built-in warp teleporting resolves `TeleportPlugin.get().getWarps().get(name.toLowerCase())`, converts the `Warp` with `warp.toTeleport()`, and adds a `Teleport` component to the player entity store.
-- Built-in Hytale spawn teleporting resolves the world spawn from `World.getWorldConfig().getSpawnProvider()` and adds a `Teleport` component to the player entity store.
-- Built-in give command creates `new ItemStack(item.getId(), quantity)` and gives it through `Player.giveItem(...)`.
-- Prefab placement can resolve an asset prefab through `PrefabStore.findAssetPrefabPath(...)`, load it with `PrefabBufferUtil.getCached(...)`, and paste it with `PrefabUtil.paste(...)`.
-- Hytale game modes are `GameMode.Adventure` and `GameMode.Creative`.
-- Current `/game start <id>` creates a solo `TeamSession` from the command sender only; Game 1 needs this changed to collect all online adventure-mode players.
-- `GameManager.tick()` exists but is not scheduled yet.
-
-#### Registration And Runtime
-
-- [ ] Add `AkosMinigames.registerAll()`.
-- [ ] Register `new MinigameDefinition(VisceralKeyMinigame.ID, VisceralKeyMinigame::new)`.
-- [ ] Call `AkosMinigames.registerAll()` in `AkosPlugin.setup()` after `MinigameRegistry.init()`.
-- [ ] Keep registration before `GameManager.init()` so crash restore works.
-- [ ] Confirm `/akos debug list-games` shows `visceral_key`.
-- [ ] Add `GameTickService`.
-- [ ] Start the tick service from plugin startup after `GameManager.init()`.
-- [ ] Stop the tick service before `GameManager.shutdown()`.
-- [ ] Tick at `20 TPS` or a fixed `50 ms` interval.
-- [ ] Call `GameManager.tick()` only while `GameManager.isRunning()` is true.
-- [ ] Catch and log runtime exceptions inside the tick service.
-
-#### Generic Trigger API
-
-- [ ] Add a game-agnostic trigger/progression API callable by trigger volume tooling.
-- [ ] Expose a simple completion entry point for triggers, for example `completeActiveMinigame(triggerId)`.
-- [ ] Validate that an active session exists before accepting trigger calls.
-- [ ] Validate that the calling trigger is allowed for the current minigame when minigame-specific trigger ids are configured.
-- [ ] Route trigger completion through the existing `GameManager.complete(MatchResult.COMPLETED)` lifecycle path.
-- [ ] Store the last accepted trigger id and active second in session or minigame state for debugging.
-- [ ] Make `/akos debug complete` use the same completion API path where practical.
-- [ ] Keep this API reusable for later minigames; doors, levers, zones, and scripted tools should call the API instead of owning lifecycle completion directly.
-
-#### Package And Class Shape
-
-- [ ] Add package `com.lynnaris.akos.minigame.visceral`.
-- [ ] Add `VisceralKeyMinigame extends AbstractMinigame`.
-- [ ] Add `VisceralKeyConfig`.
-- [ ] Add `VisceralKeyState`.
-- [ ] Add `VisceralKeyStateKeys`.
-- [ ] Add `VisceralKeyAssets`.
-- [ ] Add `VisceralKeyArena`.
-- [ ] Add `VisceralKeyLootTable`.
-- [ ] Add `OrganType`.
-- [ ] Add `BodyState`.
-- [ ] Add `DoorOrganState`.
-- [ ] Add `PlayerOrganCarryState`.
-- [ ] Add ECS systems under `listener` or a minigame-specific event package.
-
-#### Persisted State
+## Minigame State
 
 Suggested state key:
 
-- `visceral_key:state`
+- `infested:state`
 
-Suggested DTOs:
+Suggested DTO shape:
 
 ```text
-VisceralKeyState
+InfestedShipState
   schemaVersion: int
-  arenaId: String
-  worldId: UUID
-  doorOpened: boolean
+  worldId: UUID?
+  currentZone: int
+  objectiveKey: String
   failureTriggered: boolean
   completionTriggered: boolean
   completionTriggerId: String?
   completionTriggeredAtActiveSecond: long?
-  requiredOrgans: List<OrganType>
-  defaultLootItemId: String
+  accessCardContainerId: String
+  accessCardFound: boolean
+  accessCardFoundBy: UUID?
+  accessCardConsumed: boolean
+  accessDoorOpened: boolean
+  zoneTwoReached: boolean
   bodies: Map<String, BodyState>
-  doorOrgans: Map<OrganType, DoorOrganState>
-  warningsSent: Set<Integer>
-  players: Map<UUID, PlayerOrganCarryState>
-
-BodyState
-  bodyId: String
-  blockPosition: Vector3iDTO
-  prefabId: String
-  opened: boolean
-  searchedBy: UUID?
-  lootItemId: String?
-  organType: OrganType?
-  rotationQuarterTurns: int
-
-DoorOrganState
-  organType: OrganType
-  filled: boolean
-  filledBy: UUID?
-  filledAtActiveSecond: long?
-
-PlayerOrganCarryState
-  acquiredOrgans: Map<OrganType, int>
-  placedOrgans: Map<OrganType, int>
-  lastInteractionBodyId: String?
-  lastPlacedOrgan: OrganType?
+  organDoor: OrganDoorState
+  closedDoorCandidates: List<Vector3i>
+  closedDoorState: Map<String, DoorClosureState>
+  containers: Map<String, ContainerSearchState>
+  spawnedThreats: Map<String, ThreatState>
+  players: Map<UUID, PlayerRunState>
 ```
 
-- [ ] Use the fixed corpse coordinate list as the authoritative body list.
-- [ ] Generate body loot and random corpse rotations from `session.getSessionId()` so restore does not reroll opened or unopened bodies.
-- [ ] Shuffle the fixed corpse list deterministically per session.
-- [ ] Assign exactly one corpse to each required organ: `Brain`, `Heart`, `Lungs`, and `Liver`.
-- [ ] Assign `Flesh` to every corpse that does not contain a required organ.
-- [ ] Persist the assigned loot item id for every corpse.
-- [ ] Mark a body opened before giving loot so a crash cannot duplicate rewards.
-- [ ] Give the opened corpse's assigned loot item as a real `ItemStack`.
-- [ ] Record obtained required organs in `VisceralKeyState` when they are granted.
-- [ ] Do not use player inventory contents as the objective source of truth.
-- [ ] Mark a door organ placed only after the correct organ item is removed.
-- [ ] Ignore `Flesh` for door progress.
-- [ ] Treat missing or invalid `visceral_key` state on restore as a validation failure.
-
-#### Arena Bootstrap
-
-- [ ] Use a fixed handcrafted spaceship room for v1.
-- [ ] Use the warp named `first` as the spawn entry point for this minigame.
-- [ ] Treat warp-based named spawns as the standard for every minigame, using the game number order: `first`, `second`, `third`, and so on.
-- [ ] Resolve the `first` warp to actual player spawn placement at game start.
-- [ ] Define the `51` fixed corpse prefab positions below.
-- [ ] Add `VisceralKeyArenaConfig` with world id, arena id, spawn warp name, corpse prefab id, corpse positions, door id `Visceral_Door`, door position `(139, 55, -2)`, door open state `OpenDoorOut`, completion trigger ids, and reset targets.
-- [ ] On `onSessionCreate`, validate that every corpse position is usable.
-- [ ] On `onSessionCreate`, validate that warp `first` exists and is usable.
-- [ ] On `onSessionCreate`, validate that prefab `Corpse` exists in asset prefabs.
-- [ ] On `onSessionCreate`, validate that items `Knife`, `Brain`, `Heart`, `Lungs`, `Liver`, and `Flesh` exist.
-- [ ] On `onSessionCreate`, validate that block id `Visceral_Door` exists at `(139, 55, -2)`.
-- [ ] On `onSessionCreate`, validate that `OpenDoorOut` exists on `Visceral_Door`.
-- [ ] Before starting the run, remove configured Game 1 items from every registered player: `Knife`, `Brain`, `Heart`, `Lungs`, `Liver`, and `Flesh`.
-- [ ] On `onStart`, move registered players to the location resolved from warp `first`.
-- [ ] On `onStart`, give every registered player one `Knife`.
-- [ ] On `onStart`, paste prefab `Corpse` at every fixed corpse position with the persisted random rotation for that body.
-- [ ] Register changed blocks as restore targets before mutating them.
-- [ ] On `onRestore`, reapply opened corpses, placed organs, and door state from `VisceralKeyState`.
-- [ ] On `onStop`, reset changed blocks/entities to their original state.
-- [ ] After success, failure, stop, or abort, remove configured Game 1 items from every registered player: `Knife`, `Brain`, `Heart`, `Lungs`, `Liver`, and `Flesh`.
-- [ ] On failure, stop, or abort, return players to the main lobby by sending them to the normal Hytale spawn.
-- [ ] On success, rely on the trigger volume completion API; door opening alone does not complete the session.
-
-Fixed corpse prefab positions:
+Container state:
 
 ```text
-(136, 55, -51)
-(136, 55, -46)
-(135, 55, -43)
-(128, 55, -44)
-(112, 53, -45)
-(109, 53, -50)
-(102, 53, -53)
-(104, 53, -45)
-(104, 53, -38)
-(115, 55, -36)
-(112, 55, -36)
-(110, 55, -24)
-(128, 55, -25)
-(119, 55, -28)
-(125, 55, -35)
-(140, 55, -24)
-(141, 55, -30)
-(139, 55, -36)
-(133, 55, -32)
-(122, 58, -53)
-(118, 58, -57)
-(123, 58, -60)
-(128, 58, -55)
-(127, 55, 29)
-(135, 55, 32)
-(138, 58, 17)
-(151, 57, 17)
-(150, 55, 24)
-(149, 55, 30)
-(143, 55, 55)
-(153, 55, 50)
-(153, 55, 40)
-(142, 56, 47)
-(139, 55, 42)
-(133, 55, 48)
-(122, 55, 46)
-(113, 55, 43)
-(111, 55, 33)
-(110, 55, 25)
-(119, 55, 25)
-(111, 55, 15)
-(108, 55, 33)
-(103, 55, 37)
-(105, 55, 30)
-(103, 55, 20)
-(98, 55, 23)
-(119, 55, 21)
-(133, 55, 22)
-(124, 55, 41)
-(133, 55, 39)
-(121, 55, 33)
+ContainerSearchState
+  containerId: String
+  containerType: LOCKER | CHEST
+  blockPosition: Vector3i
+  closedBlockId: String
+  openBlockId: String
+  searched: boolean
+  searchedBy: UUID?
+  containsAccessCard: boolean
 ```
 
-#### Corpse Search Loop
+Body state:
 
-- [ ] Add `VisceralKeyUseBlockSystem extends EntityEventSystem<EntityStore, UseBlockEvent.Pre>`.
-- [ ] Register it with `plugin.getEntityStoreRegistry().registerSystem(...)`.
-- [ ] Return unless the active session minigame id is `visceral_key`.
-- [ ] Read `event.getTargetBlock()` and `event.getBlockType().getId()`.
-- [ ] Resolve the target block position to a `BodyState` by exact anchor block coordinate.
-- [ ] Ignore corpse prefab footprint expansion; each corpse is treated as one interactable block.
-- [ ] Require the held item id to be `Knife`.
-- [ ] Cancel the event when AKOS consumes the interaction.
-- [ ] If the body is already opened, send feedback and do nothing.
-- [ ] Mark the body opened in `VisceralKeyState`.
-- [ ] Play cut/search sound at the body position.
-- [ ] Spawn blood or flesh particles at the body position.
-- [ ] Add the assigned loot `ItemStack` to the player's inventory.
-- [ ] If the assigned loot is one of the four required organs, record it in `VisceralKeyState` immediately after a successful inventory transaction.
-- [ ] If the assigned loot is `Flesh`, record the opened body but do not change required-organ progress.
-- [ ] If inventory add fails, drop the assigned loot item at the corpse position and track it if the item entity API is usable.
-- [ ] Save the session after every opened body.
+```text
+BodyState
+  bodyId: String
+  blockPosition: Vector3i
+  opened: boolean
+  searchedBy: UUID?
+  organType: OrganType?
+  lootItemId: String?
+```
 
-#### Visceral Keys Door Loop
+Organ door state:
 
-- [ ] Reuse `VisceralKeyUseBlockSystem` for door interaction, or split door handling into a dedicated system.
-- [ ] Resolve the target block position to exactly `(139, 55, -2)`.
-- [ ] Require the target block id to be `Visceral_Door`.
-- [ ] Require the held item id to be one of `Brain`, `Heart`, `Lungs`, or `Liver`.
-- [ ] Reject `Flesh` and every non-organ item with feedback.
-- [ ] If that organ has already been placed, cancel the event, play reject feedback, and keep the item.
-- [ ] If that organ has not been placed, remove one item from the held item container or active inventory slot.
-- [ ] Mark the organ placed in `VisceralKeyState`.
-- [ ] Record the placing player and active second.
-- [ ] Spawn accept particles and play insertion sound.
-- [ ] Save the session after every placed organ.
-- [ ] After each insertion, check whether all four organ types are placed.
+```text
+OrganDoorState
+  position: Vector3i
+  placedOrgans: Map<OrganType, DoorOrganState>
+  visualStage: int
+  opened: boolean
+```
 
-#### Door Opening And Trigger Completion
+Threat state:
 
-- [ ] When every organ is placed, set `doorOpened=true`.
-- [ ] Open the visceral keys door automatically by setting `Visceral_Door` to `OpenDoorOut`.
-- [ ] Play door-open sound and particles.
-- [ ] Show door-open/proceed feedback.
-- [ ] Save the session after opening the door.
-- [ ] Do not call `GameManager.complete(...)` from the door interaction.
-- [ ] Keep the session running after the door opens.
-- [ ] Complete the room only when trigger volume tooling calls the generic AKOS completion API.
-- [ ] When trigger completion is accepted, set `completionTriggered=true`, persist the trigger id, and route to `GameManager.complete(MatchResult.COMPLETED)`.
-- [ ] Confirm match history records completion.
-- [ ] Confirm rankings record the time under the correct team-size bucket.
+```text
+ThreatState
+  threatId: String
+  entityId: UUID?
+  type: NORMAL | FAST | SLOW
+  zone: int
+  spawnPosition: Vector3i
+  spawned: boolean
+  alive: boolean
+```
 
-#### Timer, Failure, And Death
+## Assets And Block Ids
 
-- [ ] Add `VisceralKeyConfig.timeLimit = Duration.ofMinutes(3)`.
-- [ ] In `onTick(session)`, read `session.getAccumulatedActiveTime()`.
-- [ ] Send warnings at `60`, `30`, `10`, `5`, `4`, `3`, `2`, and `1` seconds remaining.
-- [ ] Store sent warning seconds in `VisceralKeyState.warningsSent`.
-- [ ] At timeout, set `failureTriggered=true`.
-- [ ] Play monster impact sound and failure title.
-- [ ] Optionally replace or damage room blocks visually, only if reset targets are already registered.
-- [ ] Kill every alive registered player entity.
-- [ ] Mark every alive registered player dead in session state.
-- [ ] Complete the session with `MatchResult.FAILED`.
-- [ ] Add `AkosPlayerDeathSystem extends DeathSystems.OnDeathSystem`.
-- [ ] When a registered player dies, call `GameManager.markPlayerDead(playerUuid)`.
-- [ ] If every registered player is dead, call `GameManager.complete(MatchResult.FAILED)`.
-- [ ] Ensure timeout and all-dead failure can only complete the session once.
+Items:
 
-#### Interaction Guards
+- `Access_Card`
+- `Brain`
+- `Heart`
+- `Lungs`
+- `Stomach`
 
-- [ ] Add a `BreakBlockEvent` and `DamageBlockEvent` guard for AKOS arena blocks.
-- [ ] Cancel breaking/damaging corpses and door blocks during active play unless AKOS is handling the intended interaction.
-- [ ] Add a `PlaceBlockEvent` guard if normal player block placement is possible inside the arena.
-- [ ] Add a `DropItemEvent.PlayerRequest` guard for required organs if dropped organs would make the objective unrecoverable.
-- [ ] Add `InteractivelyPickupItemEvent` handling only if organ drops are supported.
+Containers:
 
-#### HUD, Audio, And VFX
+- closed locker block id: `Locker`
+- open locker block id: `Locker_Open`
+- closed chest block id: `Chest`
+- open chest block id: `Chest_Open`
 
-- [ ] Use `EventTitleUtil.showEventTitleToPlayer(...)` for objective start, warnings, success, and failure.
-- [ ] Use player messages for debug-readable progress updates.
-- [ ] Use `SoundEvent.getAssetMap().getIndex(...)` to resolve sound ids.
-- [ ] Use `SoundUtil.playSoundEvent3d(...)` for corpse, door, and monster sounds.
-- [ ] Use `ParticleUtil.spawnParticleEffect(...)` for blood bursts, door reject/accept, and door opening.
-- [ ] Later, add `VisceralKeyHud extends CustomUIHud` with remaining time, organ slots, and bodies searched.
+Threat entities:
 
-#### Asset Ids Consumed By Code
+- `Living_Corpse_Normal`
+- `Living_Corpse_Fast`
+- `Living_Corpse_Slow`
 
-Asset creation is outside this implementation. The plugin should validate and consume these ids only:
+Doors:
 
-- [ ] `Knife`: item/tool used to open corpses.
-- [ ] `Brain`: required organ item.
-- [ ] `Heart`: required organ item.
-- [ ] `Lungs`: required organ item.
-- [ ] `Liver`: required organ item.
-- [ ] `Flesh`: default corpse loot item for non-organ corpses.
-- [ ] `Corpse`: prefab placed at each fixed corpse coordinate.
-- [ ] `Visceral_Door`: single door block at `(139, 55, -2)`.
+- access door position: `(240, 59, 202)`
+- access door is a standard door; use existing door/block utility behavior to open it
+- access door opening should use `GameBlockUtil.setPlacedBlockState(...)` or a small wrapper around it
+- Visceral Door position: `(258, 61, 61)`
+- Visceral Door block id: `Visceral_Door`
+- Visceral Door visual stages are states on `Visceral_Door`
 
-#### Debug And Validation
+Warps:
 
-- [ ] Keep debug commands generic across all games.
-- [ ] Use existing generic debug commands where possible: list games, inspect session, save now, restore, reset session, reset world, history, and rankings.
-- [ ] Add `/akos debug complete`.
-- [ ] Add `/akos debug fail`.
-- [ ] Add `/akos debug timeout`.
-- [ ] Add `/akos debug set-state`.
-- [ ] Keep every debug command minigame-agnostic by routing through `GameManager` and active session state.
-- [ ] Test solo completion.
-- [ ] Test `2`, `3`, and `4` player completion.
-- [ ] Test more than `4` players cannot start.
-- [ ] Test non-registered players cannot join an active match.
-- [ ] Test disconnect creates recovery state.
-- [ ] Test reconnect restores participation.
-- [ ] Test timeout fails all connected and disconnected registered players.
-- [ ] Test all-player death fails exactly once.
-- [ ] Test save/restore with unopened bodies.
-- [ ] Test save/restore with opened bodies.
-- [ ] Test save/restore with partially placed door organs.
-- [ ] Test save/restore after door opened but before session cleanup.
-- [ ] Confirm changed bodies and door blocks reset after stop.
-- [ ] Confirm `./gradlew build` passes.
+- zone 1 warp: `first`
+- zone 2 warp: `second`
 
-### Phase 11: Game 2 - `Mechanical Blackout`
+## Containers
 
-- [ ] Implement the second minigame on top of the framework.
-- [ ] Validate multi-room progression and partial team survival outcomes.
-- [ ] Test late-session edge cases, especially reconnect and door timer behavior.
+### Locker Coordinates
 
-### Phase 12: Game 3 - `Trap Visor`
+```text
+(213, 59, 191)
+(214, 59, 210)
+(216, 59, 221)
+(210, 59, 226)
+(218, 59, 231)
+(241, 59, 228)
+(220, 59, 173)
+(262, 59, 217)
+(220, 59, 225)
+```
 
-- [ ] Implement trap and generator flow using the shared framework.
-- [ ] Test timer expiration, team wipes, and successful completion.
+### Chest Coordinates
 
-### Phase 13: Game 4 - `Protect the Door`
+```text
+(216, 58, 202)
+(213, 58, 191)
+(223, 58, 186)
+(217, 58, 180)
+(274, 58, 208)
+(264, 58, 230)
+(219, 58, 214)
+(225, 58, 223)
+(231, 58, 212)
+(246, 58, 185)
+```
 
-- [ ] Implement door health, reinforcement flow, and scanner punishments.
-- [ ] Test objective failure, survival timeout, and team elimination cases.
+### Container Generation
 
-### Phase 14: Game 5 - `Stealth`
+- AKOS summons or places lockers and chests at the configured positions.
+- A single container is chosen randomly to contain `Access_Card`.
+- The random choice must be persisted.
+- Exactly one access card must be obtainable.
+- Search interactions use the Hytale interact system.
+- When searched, the block changes to its open block id.
+- Searched containers cannot be searched again.
+- If a searched container does not contain the access card, send exactly: `You couldn't find anything useful`.
 
-- [ ] Implement noise tracking, strike rules, and monster reaction flow.
-- [ ] Test solo and multiplayer outcomes across different team sizes.
+### Access Card Door
 
-### Phase 15: Game 6 - `Escape`
+Position:
 
-- [ ] Implement pod repair flow, shared room pressure, and escape completion logic.
-- [ ] Test partial escape outcomes, timeout, and restored session correctness.
+- `(240, 59, 202)`
 
-### Phase 16: Full Project Validation
+Behavior:
 
-- [ ] Test all minigames with `1`, `2`, `3`, and `4` player teams.
-- [ ] Test disconnect/reconnect behavior across all minigames.
-- [ ] Test restart/crash recovery with an active saved session.
-- [ ] Test rankings and history classification per team-size category.
-- [ ] Review debug commands and recovery workflow end to end.
+- Player must interact with the door while holding `Access_Card`.
+- If the held item is not `Access_Card`, send exactly: `You need an Access Card to access this zone`.
+- If the held item is `Access_Card`, open the door.
+- The player holding the actual `Access_Card` item must be the one who opens the door.
+- Opening the door consumes one `Access_Card`.
+- On open, update the global objective.
+- Persist `accessDoorOpened=true`.
+- Persist `accessCardConsumed=true`.
+- Save immediately.
 
-## Non-Goals For The First Pass
+Implementation note:
 
-- Building designer-facing editors.
-- Solving every map-authoring workflow.
-- Over-optimizing MySQL before JSON flow is proven.
-- Creating a full cinematic/transition system before core session flow works.
+- Treat this as a standard Hytale door interaction. Prefer an existing utility/helper for opening the door at this position instead of hardcoding a custom block id.
 
-## Definition of Done For The Framework
+## Threats
 
-The framework is ready for broader minigame development when:
+Threat entity base:
 
-- one game can be started and stopped safely
-- invalid lifecycle calls fail cleanly
-- the framework blocks more than four players
-- only registered players can participate
-- disconnected players can be restored through saved state
-- active gameplay time is tracked correctly
-- session data survives restart
-- persistence provider is configurable
-- debug commands exist to inspect and recover state
+- `Living_Corpse`
+
+Typed entity ids:
+
+- `Living_Corpse_Normal`
+- `Living_Corpse_Fast`
+- `Living_Corpse_Slow`
+
+Spawn set is selected by registered player count.
+
+### Zone 1 Threats For 1-2 Players
+
+```text
+(212, 59, 225) Normal
+(257, 59, 212) Fast
+```
+
+### Zone 2 Threats For 1-2 Players
+
+```text
+(235, 62, 90) Fast
+(278, 65, 76) Normal
+(274, 58, 32) Fast
+(219, 61, 29) Slow
+```
+
+### Zone 1 Threats For 3-4 Players
+
+```text
+(212, 59, 225) Fast
+(245, 59, 180) Normal
+(257, 59, 212) Normal
+(221, 59, 187) Slow
+```
+
+### Zone 2 Threats For 3-4 Players
+
+```text
+(235, 62, 90) Fast
+(278, 65, 76) Normal
+(274, 58, 32) Fast
+(219, 61, 29) Slow
+(242, 65, 4) Normal
+(305, 62, 47) Slow
+```
+
+Threat rules:
+
+- Spawn zone 1 threats when the game starts at warp `first`.
+- Spawn zone 2 threats when players transition to warp `second`.
+- Track spawned entities so restart and cleanup do not duplicate them.
+- Despawn or clear living corpses on stop/reset.
+
+## Body And Organ System
+
+### Body Interaction
+
+Rules:
+
+- Bodies are interacted with through the Hytale interact system.
+- No knife is required.
+- No punching is required.
+- No right-click hold/cut loop is required.
+- A body can only be searched once.
+- A searched body either gives a required organ or gives nothing useful.
+- `Flesh` should be removed from this loop.
+- If the body gives no organ, send exactly: `You couldn't find anything useful`.
+- Persist body opened state before granting loot.
+- Save after every body interaction that changes state.
+
+### Body Coordinates
+
+```text
+(237, 61, 94)
+(238, 61, 87)
+(233, 61, 98)
+(238, 61, 108)
+(244, 61, 108)
+(250, 61, 108)
+(255, 61, 109)
+(263, 61, 104)
+(267, 61, 101)
+(273, 61, 104)
+(276, 61, 108)
+(263, 61, 116)
+(264, 62, 110)
+(282, 61, 106)
+(285, 64, 95)
+(277, 64, 91)
+(279, 64, 78)
+(288, 64, 78)
+(291, 64, 69)
+(295, 65, 79)
+(301, 64, 79)
+(282, 61, 56)
+(296, 60, 47)
+(300, 60, 56)
+(304, 61, 47)
+(299, 60, 31)
+(288, 60, 32)
+(286, 57, 18)
+(271, 58, 12)
+(273, 57, 24)
+(275, 57, 34)
+(259, 61, 30)
+(245, 61, 23)
+(236, 61, 29)
+(248, 61, 40)
+(260, 61, 44)
+(274, 60, 46)
+(236, 61, 18)
+(228, 59, 11)
+(226, 59, 4)
+(223, 59, 13)
+(219, 60, 26)
+(207, 60, 29)
+(200, 60, 42)
+(198, 60, 57)
+(207, 61, 65)
+(204, 61, 77)
+(221, 61, 78)
+(217, 61, 67)
+(218, 60, 51)
+(225, 61, 86)
+(218, 61, 98)
+(208, 61, 100)
+(205, 61, 89)
+(266, 61, 91)
+(266, 64, 78)
+(217, 60, 38)
+(245, 64, 6)
+```
+
+Body block ids:
+
+- closed body block id: `Corpse`
+- open body block id: `Corpse_Open`
+
+### Organ Loot
+
+Rules:
+
+- Required organs must always be obtainable.
+- Required organ item ids are `Brain`, `Heart`, `Lungs`, and `Stomach`.
+- Required organ count is `4`.
+- Random organ assignment must be generated once from `session.getSessionId()`.
+- Restore must not reroll organ locations.
+- Inventory is not the source of truth for objective progress.
+
+### Visceral Door
+
+Door position:
+
+- `(258, 61, 61)`
+
+Rules:
+
+- Players place required organs into this door.
+- Only correct required organs count.
+- Door progress is persisted in `InfestedShipState`.
+- Each successful organ placement updates the door visual stage.
+- Stages should correspond to organ count: `1`, `2`, `3`, `4`.
+- `Visceral_Door` is the base block id.
+- The organ progress visuals are states on `Visceral_Door`.
+- The intended state naming follows `Visceral_Door_NUMBER`.
+- Initial visual state is the base `Visceral_Door` state before any organ is placed.
+- After every organ placement, save the session and update the HUD objective if needed.
+- When the required organ condition is complete, the final route can be completed by trigger volume.
+
+## Random Door Closure System
+
+Purpose:
+
+- Make zone 2 harder each time players progress through the organ objective.
+- Avoid closing every door in the same room or accidentally sealing an entire room.
+
+Design note:
+
+```text
+The doors that close during the organ objective should be randomized, but the randomization must avoid sealing an entire room by accident.
+
+The map has several groups of nearby doors. At session start, choose one door coordinate from each group and combine those chosen coordinates into a single closure candidate list.
+
+When organs are placed into the Visceral Door, close doors from that candidate list. This makes the game harder over time while keeping at least part of every grouped area accessible.
+```
+
+### Door Groups
+
+Group A:
+
+```text
+(216, 60, 49)
+(211, 60, 55)
+(206, 60, 49)
+(210, 60, 44)
+```
+
+Group B:
+
+```text
+(245, 64, 10)
+(250, 62, 16)
+(246, 62, 20)
+(240, 62, 17)
+```
+
+Group C:
+
+```text
+(284, 61, 53)
+(278, 60, 48)
+(285, 60, 42)
+(288, 60, 47)
+```
+
+Group D:
+
+```text
+(250, 61, 85)
+(261, 61, 86)
+(256, 61, 92)
+```
+
+Group E:
+
+```text
+(216, 61, 92)
+(212, 61, 88)
+(217, 61, 82)
+(223, 61, 89)
+```
+
+### Closure Algorithm
+
+- At session creation, choose one coordinate from each group.
+- Combine those chosen coordinates into a single closure candidate list.
+- Persist the chosen list.
+- Each group contributes only one coordinate for the whole session.
+- On each organ placement, close up to `4` remaining candidate doors from the persisted candidate list.
+- If fewer than `4` candidate doors remain, close every remaining candidate.
+- With 5 groups, this means the first organ placement can close 4 doors and the next organ placement can close the final remaining candidate.
+- Closed random doors are door blocks set to the `Blocked` state.
+- Use restore targets for every door that can be changed.
+- Save after closing doors.
+
+## Trigger Volume API
+
+The trigger volume tooling needs game-facing entry points.
+
+Suggested API shape:
+
+```text
+InfestedShipTriggerApi
+  enterStartQueue(playerId, "queue")
+  leaveStartQueue(playerId, "queue")
+  enterZoneTransition(playerId, "zone_2")
+  leaveZoneTransition(playerId, "zone_2")
+  enterFinalEscape(playerId, "final")
+  leaveFinalEscape(playerId, "final")
+```
+
+Rules:
+
+- Trigger callbacks should not directly mutate lifecycle state.
+- Trigger callbacks should call APIs that validate current lifecycle and minigame state.
+- Trigger membership should be based on alive registered players once the game is running.
+- `queue` starts the game once the runtime target player count is met.
+- `zone_2` teleports all alive registered players to warp `second` once every alive registered player is inside.
+- `final` completes the game once every alive registered player is inside.
+- Completion should route through `GameManager.complete(...)`.
+
+## Implementation Phases
+
+### Phase 1: Registration And Naming
+
+- [x] Register `infested`.
+- [x] Remove old-game wording from runtime.
+- [x] Remove the old game registration and obsolete game-specific code.
+
+### Phase 2: Queue And Lifecycle
+
+- [x] Add trigger-volume queue API.
+- [x] Track lobby queue membership.
+- [x] Read the runtime target player count.
+- [x] Start the normal `GameManager` lifecycle when queued players match the runtime target count.
+- [x] Register queued players as session participants.
+- [x] Teleport registered players to warp `first`.
+- [x] Show title overlay `Escape from the Ship` with an approved subtitle.
+- [x] Prevent dead registered players from re-entering through lobby queue.
+
+### Phase 3: Player Rules
+
+- [x] Add jump blocking during active gameplay.
+- [x] Keep running enabled.
+- [x] On death, mark player dead and let them return to configured Hytale spawn.
+- [x] Fail the session when all registered players are dead.
+
+### Phase 4: HUD And Objectives
+
+- [x] Add simple global objective HUD API.
+- [x] Render the current objective for all registered players.
+- [x] Render elapsed active time as the last line of the HUD.
+- [x] Render previous run time as the last line of the HUD while players are in the lobby.
+- [x] Remove time-remaining display.
+- [x] Update objective after access door interaction.
+- [x] Use only approved text strings.
+
+### Phase 5: Containers And Access Card
+
+- [x] Place lockers and chests at configured coordinates.
+- [x] Randomly choose exactly one locker/chest to contain `Access_Card`.
+- [x] Persist the chosen container.
+- [x] Handle container interaction with Hytale interact system.
+- [x] Open searched container block.
+- [x] Give `Access_Card` if the searched container contains it.
+- [x] Send approved empty-container feedback for empty containers.
+- [x] Save after each container search.
+
+### Phase 6: Access Door And Zone Transition
+
+- [x] Add access door interaction at `(240, 59, 202)`.
+- [x] Require held `Access_Card`.
+- [x] Send approved rejection text if the card is missing.
+- [x] Open the door if the card is present.
+- [x] Consume one `Access_Card` when the door opens.
+- [x] Update global objective.
+- [x] Persist opened door state.
+- [x] Wait for all alive registered players in the zone transition trigger.
+- [x] Teleport them to warp `second`.
+
+### Phase 7: Threat Spawning
+
+- [x] Select 1-2 or 3-4 player threat sets from registered player count.
+- [x] Spawn zone 1 living corpses on game start.
+- [x] Spawn zone 2 living corpses after transition to warp `second`.
+- [x] Use typed ids for normal, fast, and slow living corpses.
+- [x] Track spawned entities.
+- [x] Cleanup spawned entities on stop/reset.
+
+### Phase 8: Body And Organ Search
+
+- [x] Remove knife requirement.
+- [x] Remove punch/right-click body opening.
+- [x] Remove `Flesh` loot.
+- [x] Use interaction system for bodies.
+- [x] Randomly assign required organs to bodies.
+- [x] Persist body assignments.
+- [x] Give organ item when a body contains one.
+- [x] Send approved empty-body feedback when it contains nothing useful.
+- [x] Save after every searched body.
+
+### Phase 9: Visceral Door And Door Closure
+
+- [x] Move Visceral Door interaction to `(258, 61, 61)`.
+- [x] Place organs through interaction.
+- [x] Update door visual state by organ count.
+- [x] Randomize door closure candidates from groups A-E.
+- [x] Close doors as organs are placed using the confirmed grouped closure algorithm.
+- [x] Persist all door closure state.
+- [x] Restore changed doors after restart.
+
+### Phase 10: Completion And Cleanup
+
+- [x] Complete through trigger volume id `final` after final objective.
+- [x] Require all alive registered players to be inside `final`.
+- [x] Notify final active time through approved completion text/path.
+- [x] Record match history and rankings.
+- [x] Remove game items.
+- [x] Reset changed blocks.
+- [x] Clear threats.
+- [x] Clear HUD.
+- [x] Run `./gradlew build`.
+
+## Verification Checklist
+
+- [ ] Game starts only through complete queue.
+- [ ] Registered players teleport to `first`.
+- [ ] Title overlay `Escape from the Ship` appears at start.
+- [ ] Lobby HUD shows the player's previous run time as the last line.
+- [ ] Jump is blocked while running still works.
+- [ ] Death returns player to configured Hytale spawn.
+- [ ] Dead players cannot re-enter active game through queue.
+- [ ] HUD shows objective and elapsed active timer.
+- [ ] Exactly one container has `Access_Card`.
+- [ ] Empty containers use approved feedback.
+- [ ] Door at `(240, 59, 202)` requires `Access_Card`.
+- [ ] Zone transition waits for all alive registered players.
+- [ ] Zone transition teleports to `second`.
+- [ ] Correct living corpse sets spawn for 1-2 and 3-4 players.
+- [ ] Bodies no longer require knife or punching.
+- [ ] Bodies no longer give `Flesh`.
+- [ ] Empty bodies use approved feedback.
+- [ ] Visceral Door at `(258, 61, 61)` updates stages as organs are placed.
+- [ ] Random door closures follow confirmed design.
+- [ ] Restart restore does not reroll card, organs, threats, or door closures.
+- [ ] Stop/reset restores changed blocks and clears spawned entities.
+- [ ] Build passes.
