@@ -123,10 +123,10 @@ public final class InfestedObjectiveHudService {
             return;
         }
 
-      player.getHudManager().addCustomHud(
+    /** player.getHudManager().addCustomHud(
             playerRef,
             new InfestedObjectiveHud(playerRef, HUD_KEY, HUD_Z_ORDER, objectiveText, detailText, playerLines)
-        );
+        ); **/
     }
 
     private static InfestedObjectiveHud existingHud(Player player) {
